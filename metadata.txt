@@ -35,7 +35,7 @@ changelog=
     - Removed the Edges and Quad Wireframe options from the DEM Properties dialog
 
 # tags are comma separated with spaces allowed
-tags=3D,terrain,web,DEM,glTF,AR,narrative,story,animation
+tags=3D,terrain,web,DEM,glTF,narrative,story,animation
 
 category=Web
 homepage=https://github.com/minorua/Qgis2threejs
