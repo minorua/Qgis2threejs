@@ -115,6 +115,10 @@ class VectorLayer:
         self.renderer.startRender(self.renderContext, self.mapLayer.fields())
 
         for f in self.mapLayer.getFeatures(request or QgsFeatureRequest()):
+            # skip features that QGIS does not render (e.g. unchecked category or range)
+            if not self.renderer.willRenderFeature(f, self.renderContext):
+                continue
+
             # geometry
             geom = f.geometry()
             if geom is None:
