@@ -13,6 +13,25 @@ from .geom_types import Face, Vector3, TransformFunc, Triangle, ZFunc
 from ..utils.logging import logger
 
 
+_tessellatorZUp = None
+
+
+def tessellatorZUp() -> bool:
+    """Return True if QgsTessellator returns vertices as [x, y, z] (z-up), False if as [x, z, -y] (y-up).
+
+    The axis order of the vertex buffer differs between QGIS versions, so it is detected once
+    by tessellating a small test polygon (see issue #428).
+    """
+    global _tessellatorZUp
+    if _tessellatorZUp is None:
+        tes = QgsTessellator()
+        tes.addPolygon(QgsPolygon(QgsLineString([QgsPoint(0, 0, 10), QgsPoint(1, 0, 10), QgsPoint(1, 1, 10),
+                                                 QgsPoint(0, 0, 10)])), 0)
+        fv = memoryview(tes.vertexBuffer()).cast("f")
+        _tessellatorZUp = len(fv) >= 3 and abs(fv[2] - 10) < 1e-6
+    return _tessellatorZUp
+
+
 class VectorGeometry:
 
     NotUseZM = 0
@@ -403,13 +422,19 @@ class TINGeometry(PolygonGeometry):
         for poly in cls.singleGeometries(g):
             tes.addPolygon(poly, 0)
 
-        fv = memoryview(tes.vertexBuffer()).cast("f")    # [x0, z0, -y0, ...]
+        fv = memoryview(tes.vertexBuffer()).cast("f")    # [x0, y0, z0, ...] or [x0, z0, -y0, ...]
         floats_per_vertex = tes.stride() // 4            # stride = n * sizeof( float )
 
-        verts = [
-            v_func(fv[i], -fv[i + 2], fv[i + 1])
-            for i in range(0, len(fv), floats_per_vertex)
-        ]
+        if tessellatorZUp():
+            verts = [
+                v_func(fv[i], fv[i + 1], fv[i + 2])
+                for i in range(0, len(fv), floats_per_vertex)
+            ]
+        else:
+            verts = [
+                v_func(fv[i], -fv[i + 2], fv[i + 1])
+                for i in range(0, len(fv), floats_per_vertex)
+            ]
 
         indices = memoryview(tes.indexBuffer()).cast("I")
 
