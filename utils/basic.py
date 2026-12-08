@@ -29,6 +29,10 @@ def pluginIconPath():
     return pluginDir("web", "Qgis2threejs.png")
 
 
+def svgMarkerPath(name):
+    return pluginDir("svg", "markers", name + ".svg")
+
+
 ### conversion ###
 def parseInt(string, def_val=None):
     try:

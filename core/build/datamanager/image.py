@@ -32,7 +32,7 @@ class ImageSource(NamedTuple):
     extent: MapExtent | None = None
     dataExtent: MapExtent | None = None
     transparent_bg: bool = False
-    format: str = "PNG"     # "WebP" | "PNG" | "JPEG"
+    format: str = "PNG"     # "WebP" | "PNG" | "JPEG" | "SVG"
     debugText: str = ""
 
 
@@ -113,6 +113,10 @@ class ImageManager(DataManager):
         s = self._list[index]
         if s.type == ImageSourceType.IMAGE_FILE:
             if os.path.isfile(s.src):
+                fmt = self.imageFormat(index)
+                if fmt == "SVG":
+                    with open(s.src, "rb") as f:
+                        return f.read()
                 return QImage(s.src)
             else:
                 logger.warning(f"Image file not found: {s.src}")
@@ -134,6 +138,9 @@ class ImageManager(DataManager):
         image = self.image(index)
         if not image:
             return b""
+
+        if isinstance(image, bytes):
+            return image
 
         ba = QByteArray()
         buffer = QBuffer(ba)

@@ -12,7 +12,7 @@ from .feature import Feature
 from .object import ObjectType
 from ...const import LayerType, PropertyID as PID
 from ....conf import DEF_SETS
-from ....gui.propwidget import PropertyWidget, ColorWidgetFunc, OpacityWidgetFunc, ColorTextureWidgetFunc
+from ....gui.propwidget import PropertyWidget, ColorWidgetFunc, MarkerSourceWidgetFunc, OpacityWidgetFunc, ColorTextureWidgetFunc
 from ....utils.basic import parseFloat
 from ....utils.js import hex_color
 from ....utils.logging import logger
@@ -194,12 +194,18 @@ class VectorLayer:
         Returns:
             The evaluated result.
         """
-
         if expr_str not in self._exprs:
             self._exprs[expr_str] = QgsExpression(expr_str)
 
         self.expressionContext.setFeature(feat)
-        return self._exprs[expr_str].evaluate(self.expressionContext)
+        ret = self._exprs[expr_str].evaluate(self.expressionContext)
+
+        if ret is None:
+            if expr_str:
+                logger.warning(f"[{self.name}] Failed to evaluate expression: {expr_str}")
+            else:
+                logger.warning(f"[{self.name}] There is an empty field.")
+        return ret
 
     def evaluatePropertyWidget(self, name, feat):
         """Evaluate property widget values for a feature.
@@ -216,59 +222,58 @@ class VectorLayer:
         if not wv:
             return None
 
-        t = wv["type"]
-        if t == PropertyWidget.COLOR:
-            return self.readFillColor(wv, feat)
+        match wv["type"]:
+            case PropertyWidget.COLOR:
+                return self.readFillColor(wv, feat)
 
-        if t == PropertyWidget.OPACITY:
-            return self.readOpacity(wv, feat)
+            case PropertyWidget.OPACITY:
+                return self.readOpacity(wv, feat)
 
-        if t in (PropertyWidget.EXPRESSION, PropertyWidget.LABEL_HEIGHT):
-            expr = wv["editText"] or "0"
-            val = self.evaluateExpression(expr, feat)
+            case PropertyWidget.EXPRESSION | PropertyWidget.LABEL_HEIGHT | PropertyWidget.SPRITE_SIZE:
+                expr = wv["editText"] or "0"
+                val = self.evaluateExpression(expr, feat)
 
-            if val is None:
-                logger.warning(f"[{self.name}] Failed to evaluate expression: {expr}")
+                if isinstance(val, str):
+                    val = parseFloat(val)
+                    if val is None:
+                        logger.warning(f'[{self.name}] Cannot parse "{expr}" as a float value.')
 
-            elif isinstance(val, str):
-                val = parseFloat(val)
-                if val is None:
-                    logger.warning(f'[{self.name}] Cannot parse "{expr}" as a float value.')
+                return val or 0
 
-            return val or 0
+            case PropertyWidget.OPTIONAL_COLOR:
+                return self.readBorderColor(wv, feat)
 
-        if t == PropertyWidget.OPTIONAL_COLOR:
-            return self.readBorderColor(wv, feat)
+            case PropertyWidget.CHECKBOX:
+                return wv["checkBox"]
 
-        if t == PropertyWidget.CHECKBOX:
-            return wv["checkBox"]
+            case PropertyWidget.COMBOBOX:
+                return wv["comboData"]
 
-        if t == PropertyWidget.COMBOBOX:
-            return wv["comboData"]
+            case PropertyWidget.FILEPATH:
+                return self.evaluateExpression(wv["editText"], feat) or ""
 
-        if t == PropertyWidget.FILEPATH:
-            expr = wv["editText"]
-            val = self.evaluateExpression(expr, feat)
-            if val is None:
-                if expr:
-                    logger.warning(f"[{self.name}] Failed to evaluate expression: {expr}")
-                else:
-                    logger.warning(f"[{self.name}] There is an empty file path.")
+            case PropertyWidget.MARKER_SRC:
+                comboData = wv.get("comboData")
+                if comboData == MarkerSourceWidgetFunc.FILE_URL:
+                    return self.evaluateExpression(wv["editText"], feat) or ""
 
-            return val or ""
+                # BUILT_IN
+                symbol = self.properties.get("comboBox_MarkerSymbol") or "pin"
+                return "svg:" + symbol
 
-        if t == PropertyWidget.COLOR_TEXTURE:
-            comboData = wv.get("comboData")
-            if comboData == ColorTextureWidgetFunc.MAP_CANVAS:
-                return comboData
+            case PropertyWidget.COLOR_TEXTURE:
+                comboData = wv.get("comboData")
+                if comboData == ColorTextureWidgetFunc.MAP_CANVAS:
+                    return comboData
 
-            if comboData == ColorTextureWidgetFunc.LAYER:
-                return wv.get("layerIds", [])
+                if comboData == ColorTextureWidgetFunc.LAYER:
+                    return wv.get("layerIds", [])
 
-            return self.readFillColor(wv, feat)
+                return self.readFillColor(wv, feat)
 
-        logger.error(f"Widget type {t} not found.")
-        return None
+            case other:
+                logger.error(f"Widget type {other} not found.")
+                return None
 
     def readFillColor(self, vals, feat):
         """Read a fill color value from color widget values.

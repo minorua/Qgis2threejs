@@ -75,10 +75,12 @@ class WidgetFuncBase:
             logger.debug(traceback.format_exc())
 
     def values(self):
-        return {"type": self.widget.funcType,
-                "comboData": self.widget.comboBox.itemData(self.widget.comboBox.currentIndex()),
-                "comboText": self.widget.comboBox.currentText(),
-                "editText": self.widget.expression.expression()}
+        return {
+            "type": self.widget.funcType,
+            "comboData": self.widget.comboBox.itemData(self.widget.comboBox.currentIndex()),
+            "comboText": self.widget.comboBox.currentText(),
+            "editText": self.widget.expression.expression()
+        }
 
     def setValues(self, vals):
         index = self.widget.comboBox.findData(vals["comboData"])
@@ -102,7 +104,7 @@ class ExpressionWidgetFunc(WidgetFuncBase):
         self.valType = None
 
     def setup(self, options=None):
-        """ options: name, valType, label, defaultValue """
+        """ options: name, valType, label, defVal """
         options = options or {}
         valType = options.get("valType", WVT.SIZE)
 
@@ -128,7 +130,7 @@ class ColorWidgetFunc(WidgetFuncBase):
     EXPRESSION = 3
 
     def setup(self, options=None):
-        """ options: defaultValue """
+        """ options: defVal """
         WidgetFuncBase.setup(self, "Color", lineEdit=None)
         options = options or {}
 
@@ -169,7 +171,7 @@ class ColorWidgetFunc(WidgetFuncBase):
 class OptionalColorWidgetFunc(ColorWidgetFunc):
 
     def setup(self, options=None):
-        """ options: name, itemText, defaultValue """
+        """ options: name, itemText, defVal """
         options = options or {}
         ColorWidgetFunc.setup(self, options)
         self.widget.label_1.setText(options.get("name", "Color"))
@@ -193,7 +195,7 @@ class FilePathWidgetFunc(WidgetFuncBase):
     FILEPATH = 1
 
     def setup(self, options=None):
-        """ options: name, label, defaultValue, filterString, allowURL """
+        """ options: name, label, defVal, filterString, allowURL """
         options = options or {}
         self.lineEditLabel = options.get("label", "")
         WidgetFuncBase.setup(self, options.get("name", ""), editLabel=self.lineEditLabel, toolButton=True)
@@ -211,11 +213,11 @@ class FilePathWidgetFunc(WidgetFuncBase):
         self.filterString = options.get("filterString", "")
 
     def toolButtonClicked(self):
-        workdir = os.path.split(self.widget.expression.expression())[0]
-        if not workdir:
-            workdir = QgsProject.instance().homePath()
-        if not workdir:
-            workdir = QDir.homePath()
+        workdir = (
+            os.path.dirname(self.widget.expression.expression())
+            or QgsProject.instance().homePath()
+            or QDir.homePath()
+        )
 
         filepath, _ = QFileDialog.getOpenFileName(None, "Select a file", workdir, self.filterString)
         if filepath:
@@ -225,7 +227,7 @@ class FilePathWidgetFunc(WidgetFuncBase):
 class HeightWidgetFunc(WidgetFuncBase):
 
     def setup(self, options=None):
-        """ options: name, defaultValue, defaultValue """
+        """ options: name, defVal """
         options = options or {}
         WidgetFuncBase.setup(self, options.get("name", "Mode"))
         self.defaultValue = options.get("defVal", 0)
@@ -263,7 +265,7 @@ class LabelHeightWidgetFunc(WidgetFuncBase):
     RELATIVE = 1
 
     def setup(self, options=None):
-        """ options: defaultValue """
+        """ options: defVal """
         WidgetFuncBase.setup(self, "Label height")
         options = options or {}
 
@@ -384,7 +386,7 @@ class ColorTextureWidgetFunc(ColorWidgetFunc):
 class CheckBoxWidgetFunc(WidgetFuncBase):
 
     def setup(self, options=None):
-        """ options: name, defaultValue, connectTo """
+        """ options: name, defVal, connectTo """
         options = options or {}
         WidgetFuncBase.setup(self, options.get("name", ""), checkBox=True)
         self.setLayoutVisible(False)
@@ -423,7 +425,7 @@ class CheckBoxWidgetFunc(WidgetFuncBase):
 class ComboBoxWidgetFunc(WidgetFuncBase):
 
     def setup(self, options=None):
-        """ options: name, items, defaultValue"""
+        """ options: name, items, defVal"""
         options = options or {}
         WidgetFuncBase.setup(self, options.get("name", ""), lineEdit=None)
 
@@ -447,6 +449,64 @@ class ComboBoxWidgetFunc(WidgetFuncBase):
             self.widget.comboBox.setCurrentIndex(index)
 
 
+class SpriteSizeWidgetFunc(WidgetFuncBase):
+
+    def setup(self, options=None):
+        """ options: name, items, defVal"""
+        options = options or {}
+        WidgetFuncBase.setup(self, options.get("name", "Size"))
+
+        self.widget.comboBox.clear()
+        self.widget.comboBox.addItem("Screen space (pixels)", 0)
+        self.widget.comboBox.addItem("World space (map units)", 1)
+
+        self.widget.expression.setExpression(options.get("defVal", "32"))
+
+
+class MarkerSourceWidgetFunc(WidgetFuncBase):
+
+    BUILT_IN = 0
+    FILE_URL = 1
+
+    def __init__(self, widget, mapLayer):
+        WidgetFuncBase.__init__(self, widget, mapLayer)
+        self.symbolWidgets = []
+
+    def setup(self, options=None):
+        """ options: name, symbolWidgets, filterString"""
+        options = options or {}
+        WidgetFuncBase.setup(self, options.get("name", "Source"), lineEdit=None)
+
+        self.widget.comboBox.clear()
+        self.widget.comboBox.addItem("Built-in markers", self.BUILT_IN)
+        self.widget.comboBox.addItem("File / URL", self.FILE_URL)
+
+        self.symbolWidgets = options.get("symbolWidgets", [])
+        self.filterString = options.get("filterString", "")     # TODO:
+
+    def comboBoxSelectionChanged(self, index):
+        itemData = self.widget.comboBox.itemData(index)
+        v = bool(itemData)
+
+        widget = self.widget
+        for w in (widget.label_2, widget.expression, widget.toolButton):
+            w.setVisible(v)
+
+        for w in self.symbolWidgets:
+            w.setVisible(not v)
+
+    def toolButtonClicked(self):
+        workdir = (
+            os.path.dirname(self.widget.expression.expression())
+            or QgsProject.instance().homePath()
+            or QDir.homePath()
+        )
+
+        filepath, _ = QFileDialog.getOpenFileName(None, "Select a file", workdir, self.filterString)
+        if filepath:
+            self.widget.expression.setExpression("'" + filepath + "'")
+
+
 class PropertyWidget(QWidget, Ui_ComboEditWidget):
     # function types
     EXPRESSION = 1
@@ -459,17 +519,23 @@ class PropertyWidget(QWidget, Ui_ComboEditWidget):
     COLOR_TEXTURE = 8   # OBSOLETE
     CHECKBOX = 9
     COMBOBOX = 10
+    SPRITE_SIZE = 11
+    MARKER_SRC = 12
 
-    type2funcClass = {EXPRESSION: ExpressionWidgetFunc,
-                      COLOR: ColorWidgetFunc,
-                      FILEPATH: FilePathWidgetFunc,
-                      HEIGHT: HeightWidgetFunc,         # OBSOLETE
-                      LABEL_HEIGHT: LabelHeightWidgetFunc,
-                      OPACITY: OpacityWidgetFunc,
-                      OPTIONAL_COLOR: OptionalColorWidgetFunc,
-                      COLOR_TEXTURE: ColorTextureWidgetFunc,     # OBSOLETE
-                      CHECKBOX: CheckBoxWidgetFunc,
-                      COMBOBOX: ComboBoxWidgetFunc}
+    type2funcClass = {
+        EXPRESSION: ExpressionWidgetFunc,
+        COLOR: ColorWidgetFunc,
+        FILEPATH: FilePathWidgetFunc,
+        HEIGHT: HeightWidgetFunc,         # OBSOLETE
+        LABEL_HEIGHT: LabelHeightWidgetFunc,
+        OPACITY: OpacityWidgetFunc,
+        OPTIONAL_COLOR: OptionalColorWidgetFunc,
+        COLOR_TEXTURE: ColorTextureWidgetFunc,     # OBSOLETE
+        CHECKBOX: CheckBoxWidgetFunc,
+        COMBOBOX: ComboBoxWidgetFunc,
+        SPRITE_SIZE: SpriteSizeWidgetFunc,
+        MARKER_SRC: MarkerSourceWidgetFunc
+    }
 
     FIELDTYPE_ALL = 0
     FIELDTYPE_NUMBER = 1
