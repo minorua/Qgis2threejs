@@ -34,7 +34,7 @@ from ..core.const import LayerType, DEMMtlType, GEOM_WIDGET_MAX_COUNT, MTL_WIDGE
 from ..core.exportsettings import calculateGridSegments
 from ..core.mapextent import MapExtent
 from ..core.plugin.pluginmanager import pluginManager
-from ..utils.basic import createUid
+from ..utils.basic import createUid, svgMarkerPath
 from ..utils.gui import selectImageFile, warningIcon
 from ..utils.js import hex_color
 from ..utils.logging import logger
@@ -880,7 +880,7 @@ class VectorPropertyPage(PropertyPage, Ui_VectorPropertiesWidget):
 
         self.lineEdit_Name.setPlaceholderText(mapLayer.name())
 
-        # object type
+        # [shape]
         for objType in ObjectType.typesByGeomType(layer.type):
             self.comboBox_ObjectType.addItem(objType.displayName(), objType.name)
 
@@ -891,8 +891,19 @@ class VectorPropertyPage(PropertyPage, Ui_VectorPropertiesWidget):
             if idx != -1:
                 self.comboBox_ObjectType.setCurrentIndex(idx)
 
+        # geometry
+        self.geomWidgets = []
+        for i in range(GEOM_WIDGET_MAX_COUNT):
+            name = "geomWidget{}".format(i)
+
+            w = PropertyWidget(self.groupBox_Shape)
+            w.setObjectName(name)
+
+            self.geomWidgets.append(w)
+            self.verticalLayout_Geometry.addWidget(w)
+
         # [z coordinate]
-        # mode combobox
+        # altitude mode
         self.comboBox_altitudeMode.addItem("Absolute")
 
         for lyr in getDEMLayersInProject():
@@ -918,16 +929,15 @@ class VectorPropertyPage(PropertyPage, Ui_VectorPropertiesWidget):
         self.fieldExpressionWidget_altitude.setLayer(mapLayer)
         self.fieldExpressionWidget_altitude.setExpression("0")
 
-        # [geometry]
-        self.geomWidgets = []
-        for i in range(GEOM_WIDGET_MAX_COUNT):
-            name = "geomWidget{}".format(i)
+        # [marker]
+        self.comboEdit_MarkerSource.setup(PropertyWidget.MARKER_SRC, mapLayer, {"symbolWidgets": [self.label_Symbol, self.comboBox_MarkerSymbol, self.comboEdit_Color]})
 
-            w = PropertyWidget(self.groupBox_Shape)
-            w.setObjectName(name)
+        self.comboBox_MarkerSymbol.setIconSize(QSize(13, 16))
+        symbols = [("pin", "Location pin")]
+        for filename, name in symbols:
+            self.comboBox_MarkerSymbol.addItem(QIcon(svgMarkerPath(filename)), name, filename)
 
-            self.geomWidgets.append(w)
-            self.verticalLayout_Geometry.addWidget(w)
+        self.comboEdit_MarkerSize.setup(PropertyWidget.SPRITE_SIZE, mapLayer)
 
         # [material]
         self.comboEdit_Color.setup(PropertyWidget.COLOR, mapLayer)
@@ -979,6 +989,7 @@ class VectorPropertyPage(PropertyPage, Ui_VectorPropertiesWidget):
         widgets += self.buttonGroup_altitude.buttons() + [self.comboBox_altitudeMode, self.fieldExpressionWidget_altitude, self.comboEdit_altitude2]
         widgets += [self.comboEdit_FilePath]
         widgets += self.geomWidgets
+        widgets += [self.comboEdit_MarkerSource, self.comboBox_MarkerSymbol, self.comboEdit_MarkerSize]
         widgets += [self.comboEdit_Color, self.comboEdit_Color2, self.comboEdit_Opacity] + self.mtlWidgets
         widgets += [
             self.radioButton_AllFeatures, self.radioButton_IntersectingFeatures, self.checkBox_Clip, self.checkBox_ExportAttrs,
@@ -1014,7 +1025,10 @@ class VectorPropertyPage(PropertyPage, Ui_VectorPropertiesWidget):
     def objectTypeChanged(self, index=None):
         objType = ObjectType.typeByName(self.comboBox_ObjectType.currentData(), self.layer.type)
 
-        if self.layer.type == LayerType.POLYGON:
+        if self.layer.type == LayerType.POINT:
+            self.groupBox_Marker.setVisible(objType == ObjectType.Marker)
+
+        elif self.layer.type == LayerType.POLYGON:
             supportZM = (objType == ObjectType.Polygon)
             self.radioButton_zValue.setEnabled(self.hasZ and supportZM)
             self.radioButton_mValue.setEnabled(self.hasM and supportZM)

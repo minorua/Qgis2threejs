@@ -114,6 +114,10 @@ export class Material {
 					opt.color = 0xffffff;
 					this.mtl = new THREE.SpriteMaterial(opt);
 					break;
+
+				case MaterialType.Marker:
+					this.mtl = new MarkerMaterials(opt.map);
+					break;
 			}
 		}
 
@@ -128,6 +132,7 @@ export class Material {
 		}
 		this._callbacks.length = 0;
 
+		if (this.mtl instanceof MarkerMaterials) this.mtl._loadCompleted();
 		if (anotherCallback) anotherCallback();
 	}
 
@@ -284,3 +289,83 @@ const MaterialFactory = {
 	[MaterialType.MeshToon]: THREE.MeshToonMaterial,
 	[MaterialType.MeshStandard]: THREE.MeshStandardMaterial
 };
+
+
+export class MarkerMaterials {
+
+	loaded = false;
+	materials: Map<number, THREE.SpriteMaterial> = new Map();
+    texture: THREE.Texture | null = null;
+
+	private _callbacks: (() => void)[] = [];
+
+	constructor(texture: THREE.Texture = null) {
+		this.texture = texture;
+	}
+
+	loadTexture(url: string): THREE.Texture {
+		const loader = new THREE.TextureLoader(app.loadingManager);
+		this.texture = loader.load(url, () => this._loadCompleted());
+		return this.texture;
+	}
+
+    get(color: number, opacity: number = 1): THREE.SpriteMaterial {
+		const material = this.materials.get(color);
+		if (material) return material;
+
+		const opt = {
+			color,
+			map: this.texture
+		};
+		if (opacity < 1) {
+			opt.opacity = opacity;
+			opt.transparent = true;
+		}
+
+		const m = new THREE.SpriteMaterial(opt);
+
+		m.onBeforeCompile = (shader) => {
+			shader.fragmentShader = shader.fragmentShader.replace(		// TODO: opacity
+				'#include <map_fragment>',
+				`
+vec4 texel = texture2D( map, vMapUv );
+
+const float targetA = 128.0 / 255.0;		// 0x80
+float w = 1.0 - smoothstep( 0.2, 0.4, abs( texel.a - targetA ) );
+
+diffuseColor.rgb = mix( texel.rgb, diffuse, w );
+diffuseColor.a  *= mix( texel.a, 1.0, w );
+`
+			);
+		};
+
+		this.materials.set(color, m);
+		return m;
+	}
+
+    dispose() {
+        this.materials.forEach(m => m.dispose());
+        this.materials.clear();
+
+		if (this.texture) this.texture.dispose();
+		this.texture = null;
+	}
+
+	callbackOnLoad(callback: () => void) {
+		if (this.loaded) return callback();
+
+		this._callbacks.push(callback);
+	}
+
+	_loadCompleted(anotherCallback?: () => void) {
+		this.loaded = true;
+
+		for (const callback of this._callbacks) {
+			callback();
+		}
+		this._callbacks.length = 0;
+
+		if (anotherCallback) anotherCallback();
+	}
+
+}

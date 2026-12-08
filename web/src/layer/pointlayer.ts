@@ -3,8 +3,9 @@
 
 import { THREE } from "../three.js";
 
-import { deg2rad, LayerType, UV } from "../core.js";
+import { app, deg2rad, LayerType, UV } from "../core.js";
 import { BuilderBase, VectorLayer } from "./vectorlayer.js";
+import { Material } from "../material.js";
 import { Models } from "../model.js";
 
 import type { GeomData, Vec3, FeatureBlockData, FeatureData, ModelObject, PointLayerProperties, VectorLayerData } from "../types.js";
@@ -17,6 +18,7 @@ const HALF_PI = Math.PI / 2;
 export class PointLayer extends VectorLayer {
 
     BuilderFactory = {
+        "Marker": MarkerBuilder,
         "Sphere": SphereBuilder,
         "Cylinder": CylinderBuilder,
         "Cone": ConeBuilder,
@@ -218,6 +220,83 @@ class PointBuilder extends Builder {
         }
     }
 
+}
+
+
+class MarkerBuilder extends Builder {
+
+    type = "Marker";
+
+    build(features: FeatureData[], startIndex: number) {
+        const { layer } = this;
+        const { materials } = layer;
+        const sizeAttenuation = layer.properties.sizeAttenuation;
+
+        const errMtl = {
+            mtl: new THREE.SpriteMaterial({ color: 0xffffff }),
+            callbackOnLoad: () => { }
+        };
+
+        features.forEach((f, fidx) => {
+            let markerMaterials, mtl, material;
+            if (f.mtl) {
+                markerMaterials = materials.array[f.mtl.idx].mtl;
+                mtl = markerMaterials.get(f.mtl.c) as THREE.SpriteMaterial;
+                material = new Material().set(mtl);
+            }
+            else {
+                mtl = errMtl.mtl;
+                material = errMtl;
+                console.warn("[" + layer.properties.name + "] Marker: There is a missing material.");
+            }
+
+            mtl.sizeAttenuation = sizeAttenuation;
+
+            const { size, pts } = f.geom as GeomData;
+            const sprites = [];
+            for (const pt of pts as Vec3[]) {
+                const sprite = new THREE.Sprite(mtl);
+                sprite.center.set(0.5, 0);
+                sprite.position.fromArray(pt);
+                sprite.userData.properties = f.prop;
+                sprites.push(sprite);
+            }
+
+            layer.addFeature(startIndex + fidx, f, sprites);
+
+            markerMaterials.callbackOnLoad(() => {
+                if (sizeAttenuation) {
+                    const image = mtl.map.image as HTMLImageElement;
+                    const sx = size * image.width / image.height;
+
+                    for (const sprite of sprites) {
+                        sprite.scale.set(sx, size, 1);
+                        // sprite.updateMatrixWorld();
+                    }
+                }
+                else {
+                    setSpritePixelSize(size, sprites, app.renderer, app.camera);
+                }
+            });
+        });
+    }
+
+}
+
+
+// TODO: call me when canvas size has been changed
+export function setSpritePixelSize(pxH, sprites, renderer, camera) {
+    const h = renderer.domElement.clientHeight;
+    const k = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / h;
+
+    for (const sprite of sprites) {
+        const img = sprite.material.map.image;
+        const sy = pxH * k;
+        sprite.scale.set(sy * img.width / img.height, sy, 1);
+
+        // TODO: remove
+        // sprite.updateMatrixWorld();
+    }
 }
 
 

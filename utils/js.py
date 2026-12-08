@@ -42,6 +42,7 @@ def hex_color(c, prefix="#"):
     return prefix + str(c or 0).replace("0x", "").replace("#", "")
 
 
+# TODO: error handling
 def int_color(c):
     if isinstance(c, list):
         return c[0] * 256 * 256 + c[1] * 256 + c[2]
@@ -120,7 +121,11 @@ def image2dataUri(image, fmt="PNG"):
     buffer = QBuffer(ba)
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, fmt)
-    return f"data:image/{fmt.lower()};base64," + ba.toBase64().data().decode("ascii")
+
+    fmt = fmt.lower()
+    if fmt == "svg":
+        fmt += "+xml"
+    return f"data:image/{fmt};base64," + ba.toBase64().data().decode("ascii")
 
 
 def base64file(file_path):
@@ -133,5 +138,9 @@ def base64file(file_path):
 
 
 def imageFile2dataUri(file_path):
-    imgType = os.path.splitext(file_path)[1].lower()[1:].replace("jpg", "jpeg")
-    return f"data:image/{imgType};base64," + base64file(file_path)
+    fmt = os.path.splitext(file_path)[1].lower()[1:]
+    if fmt == "jpg":
+        fmt = "jpeg"
+    elif fmt == "svg":
+        fmt += "+xml"
+    return f"data:image/{fmt};base64," + base64file(file_path)

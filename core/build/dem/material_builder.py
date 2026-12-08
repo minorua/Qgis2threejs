@@ -15,7 +15,7 @@ class DEMMaterialBuilder:
     def __init__(self, layer, settings, imageManager, assetDestination):
         self.layer = layer
         self.settings = settings
-        self.materialManager = MaterialManager(imageManager, settings.materialType())
+        self.materialManager = MaterialManager(imageManager, layer, settings.materialType())
 
         self.assetDestination = assetDestination
 

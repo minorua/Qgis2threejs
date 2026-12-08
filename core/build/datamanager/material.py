@@ -9,6 +9,8 @@ from typing import NamedTuple
 from .base import DataManager
 from .image import ImageManager, ImageSource, ImageSourceType
 from ..jsonbinarywriter import BinaryContainer
+from ...exportsettings import Layer
+from ....utils.basic import svgMarkerPath
 from ....utils.logging import logger
 
 
@@ -27,6 +29,7 @@ class MaterialType:
     LINE_MESH = 4
     SPRITE_IMAGE = 5
     POINT = 6
+    MARKER = 9
 
     DEFAULT_MESH = 99
 
@@ -40,16 +43,16 @@ class Material(NamedTuple):
     options: tuple | ImageSource | None = None
 
 
-
 class MaterialManager(DataManager):
 
     _list: list[Material]
 
     ERROR_COLOR = "0"
 
-    def __init__(self, imageManager: ImageManager, defaultMaterialType=MaterialType.MESH_LAMBERT):
+    def __init__(self, imageManager: ImageManager, layer: Layer, defaultMaterialType=MaterialType.MESH_LAMBERT):
         super().__init__()
         self.imageManager = imageManager
+        self.layer = layer
         self.defaultMaterialType = defaultMaterialType
 
     def _indexCol(self, mtl: Material):
@@ -89,6 +92,20 @@ class MaterialManager(DataManager):
         m = Material(MaterialType.SPRITE_IMAGE, opacity=opacity, options=tex)
         return self._index(m)
 
+    def getMarkerImageIndex(self, source, opacity=1):
+        if source.startswith("qgs:"):
+            srcType = ImageSourceType.QGIS_SYMBOL
+            source = source[4:]
+        else:
+            srcType = ImageSourceType.IMAGE_FILE
+
+            if source.startswith("svg:"):
+                source = svgMarkerPath(source[4:])
+
+        tex = ImageSource(srcType, src=source, transparent_bg=True, mapLayerId=self.layer.layerId, format="SVG")
+        m = Material(MaterialType.MARKER, opacity=opacity, options=tex)
+        return self._index(m)
+
     def build(self, index, filepath=None, url=None, base64=False):
         """
         @return {MaterialData}
@@ -105,7 +122,7 @@ class MaterialManager(DataManager):
 
         if isinstance(mtl.options, ImageSource):
             tex = mtl.options
-            if mtl.type == MaterialType.SPRITE_IMAGE and tex.src.startswith(("http:", "https:")):
+            if mtl.type in (MaterialType.SPRITE_IMAGE, MaterialType.MARKER) and tex.src.startswith(("http:", "https:")):
                 url = tex.src
                 filepath = None
             else:
@@ -117,7 +134,11 @@ class MaterialManager(DataManager):
                     img["base64"] = self.imageManager.dataUri(imgIndex)
                 else:
                     img["binary"] = BinaryContainer(self.imageManager.imageBytes(imgIndex), "I8")
-                    img["format"] = self.imageManager.imageFormat(imgIndex)
+
+                    fmt = self.imageManager.imageFormat(imgIndex)
+                    if fmt == "SVG":
+                        fmt += "+XML"
+                    img["format"] = fmt
             else:
                 img["url"] = url
                 if filepath:
@@ -161,7 +182,7 @@ class MaterialManager(DataManager):
         for i, mtl in enumerate(self._list):
             filepath = url = None
 
-            if assetDestination and mtl.type == MaterialType.SPRITE_IMAGE:
+            if assetDestination and mtl.type in (MaterialType.SPRITE_IMAGE, MaterialType.MARKER):
                 tex = mtl.options
                 path_url = tex.src
                 if not path_url.startswith("http:") and not path_url.startswith("https:"):

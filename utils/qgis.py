@@ -2,7 +2,15 @@
 # (C) 2013 Minoru Akagi
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+from qgis.PyQt.QtCore import Qt, QBuffer, QByteArray, QDir, QEvent, QIODevice, QObject, QPointF, QRectF, QSize, QVariant
+from qgis.PyQt.QtGui import QColor, QIcon, QPainter, QPixmap
+from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
+from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import Qgis, QgsProject, QgsReadWriteContext, QgsRenderContext, QgsStyle, QgsSymbolLayerUtils
+from qgis.gui import QgsSymbolSelectorDialog
+from qgis.utils import iface
+
 
 from qgis.core import Qgis, QgsProject
 from qgis.gui import QgsCompoundColorWidget
@@ -129,3 +137,35 @@ def selectColor(parent=None):
 
     if dlg.exec():
         return widget.color()
+
+
+def symbolToSvg(symbol):
+    size = QSize(128, 128)
+    dpi = 96
+
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+
+    generator = QSvgGenerator()
+    generator.setTitle("")
+    generator.setDescription("")
+    generator.setOutputDevice(buf)
+    # generator.setFileName("d:/symbol.svg")
+    generator.setSize(size)
+    generator.setViewBox(QRectF(0, 0, size.width(), size.height()))
+    generator.setResolution(dpi)
+
+    painter = QPainter(generator)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    context = QgsRenderContext.fromQPainter(painter)
+    context.setFlag(Qgis.RenderContextFlag.ForceVectorOutput, True)
+
+    symbol.startRender(context)
+    symbol.renderPoint(QPointF(size.width() / 2, size.height() / 2), None, context)
+    symbol.stopRender(context)
+    painter.end()
+
+    buf.close()
+    return bytes(ba).decode("utf-8")

@@ -113,6 +113,8 @@ class ThreeJSBuilder(QObject):
 
             data = layerBuilder.build()
             if data:
+                if not settings.requiresJsonSerializable:
+                    data["_jsonbinary"] = True      # TODO: do this in layer builder.build()?
                 self.dataReady.emit(data)
 
                 for buildTask in layerBuilder.buildTasks():
@@ -123,7 +125,7 @@ class ThreeJSBuilder(QObject):
                     data = buildTask.build()
                     if data:
                         if not settings.requiresJsonSerializable:
-                            data["_jsonbinary"] = True
+                            data["_jsonbinary"] = True      # TODO: do this in layer builder.build()?
                         data["_progress"] = self.currentProgress
                         self.dataReady.emit(data)
 

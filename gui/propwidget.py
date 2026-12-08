@@ -6,14 +6,17 @@
 import os
 import traceback
 
-from qgis.PyQt.QtCore import Qt, QDir, QEvent, QObject, QVariant
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtCore import Qt, QDir, QEvent, QObject, QSize, QVariant
+from qgis.PyQt.QtGui import QColor, QIcon, QPixmap
 from qgis.PyQt.QtWidgets import QComboBox, QFileDialog, QWidget
-from qgis.core import QgsApplication, QgsFieldProxyModel, QgsProject
+from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import Qgis, QgsApplication, QgsFieldProxyModel, QgsProject, QgsReadWriteContext, QgsRenderContext, QgsStyle, QgsSymbolLayerUtils
+from qgis.gui import QgsSymbolSelectorDialog
+from qgis.utils import iface
 
 from .ui.widgetComboEdit import Ui_ComboEditWidget
 from ..utils.logging import logger
-from ..utils.qgis import getDEMLayersInProject, selectColor, shortTextFromSelectedLayerIds
+from ..utils.qgis import getDEMLayersInProject, selectColor, shortTextFromSelectedLayerIds, symbolToSvg
 
 
 class WVT:
@@ -75,10 +78,12 @@ class WidgetFuncBase:
             logger.debug(traceback.format_exc())
 
     def values(self):
-        return {"type": self.widget.funcType,
-                "comboData": self.widget.comboBox.itemData(self.widget.comboBox.currentIndex()),
-                "comboText": self.widget.comboBox.currentText(),
-                "editText": self.widget.expression.expression()}
+        return {
+            "type": self.widget.funcType,
+            "comboData": self.widget.comboBox.itemData(self.widget.comboBox.currentIndex()),
+            "comboText": self.widget.comboBox.currentText(),
+            "editText": self.widget.expression.expression()
+        }
 
     def setValues(self, vals):
         index = self.widget.comboBox.findData(vals["comboData"])
@@ -102,7 +107,7 @@ class ExpressionWidgetFunc(WidgetFuncBase):
         self.valType = None
 
     def setup(self, options=None):
-        """ options: name, valType, label, defaultValue """
+        """ options: name, valType, label, defVal """
         options = options or {}
         valType = options.get("valType", WVT.SIZE)
 
@@ -128,7 +133,7 @@ class ColorWidgetFunc(WidgetFuncBase):
     EXPRESSION = 3
 
     def setup(self, options=None):
-        """ options: defaultValue """
+        """ options: defVal """
         WidgetFuncBase.setup(self, "Color", lineEdit=None)
         options = options or {}
 
@@ -169,7 +174,7 @@ class ColorWidgetFunc(WidgetFuncBase):
 class OptionalColorWidgetFunc(ColorWidgetFunc):
 
     def setup(self, options=None):
-        """ options: name, itemText, defaultValue """
+        """ options: name, itemText, defVal """
         options = options or {}
         ColorWidgetFunc.setup(self, options)
         self.widget.label_1.setText(options.get("name", "Color"))
@@ -193,7 +198,7 @@ class FilePathWidgetFunc(WidgetFuncBase):
     FILEPATH = 1
 
     def setup(self, options=None):
-        """ options: name, label, defaultValue, filterString, allowURL """
+        """ options: name, label, defVal, filterString, allowURL """
         options = options or {}
         self.lineEditLabel = options.get("label", "")
         WidgetFuncBase.setup(self, options.get("name", ""), editLabel=self.lineEditLabel, toolButton=True)
@@ -211,11 +216,11 @@ class FilePathWidgetFunc(WidgetFuncBase):
         self.filterString = options.get("filterString", "")
 
     def toolButtonClicked(self):
-        workdir = os.path.split(self.widget.expression.expression())[0]
-        if not workdir:
-            workdir = QgsProject.instance().homePath()
-        if not workdir:
-            workdir = QDir.homePath()
+        workdir = (
+            os.path.dirname(self.widget.expression.expression())
+            or QgsProject.instance().homePath()
+            or QDir.homePath()
+        )
 
         filepath, _ = QFileDialog.getOpenFileName(None, "Select a file", workdir, self.filterString)
         if filepath:
@@ -225,7 +230,7 @@ class FilePathWidgetFunc(WidgetFuncBase):
 class HeightWidgetFunc(WidgetFuncBase):
 
     def setup(self, options=None):
-        """ options: name, defaultValue, defaultValue """
+        """ options: name, defVal """
         options = options or {}
         WidgetFuncBase.setup(self, options.get("name", "Mode"))
         self.defaultValue = options.get("defVal", 0)
@@ -263,7 +268,7 @@ class LabelHeightWidgetFunc(WidgetFuncBase):
     RELATIVE = 1
 
     def setup(self, options=None):
-        """ options: defaultValue """
+        """ options: defVal """
         WidgetFuncBase.setup(self, "Label height")
         options = options or {}
 
@@ -384,7 +389,7 @@ class ColorTextureWidgetFunc(ColorWidgetFunc):
 class CheckBoxWidgetFunc(WidgetFuncBase):
 
     def setup(self, options=None):
-        """ options: name, defaultValue, connectTo """
+        """ options: name, defVal, connectTo """
         options = options or {}
         WidgetFuncBase.setup(self, options.get("name", ""), checkBox=True)
         self.setLayoutVisible(False)
@@ -423,7 +428,7 @@ class CheckBoxWidgetFunc(WidgetFuncBase):
 class ComboBoxWidgetFunc(WidgetFuncBase):
 
     def setup(self, options=None):
-        """ options: name, items, defaultValue"""
+        """ options: name, items, defVal"""
         options = options or {}
         WidgetFuncBase.setup(self, options.get("name", ""), lineEdit=None)
 
@@ -447,6 +452,128 @@ class ComboBoxWidgetFunc(WidgetFuncBase):
             self.widget.comboBox.setCurrentIndex(index)
 
 
+class SpriteSizeWidgetFunc(WidgetFuncBase):
+
+    def setup(self, options=None):
+        """ options: name, items, defVal"""
+        options = options or {}
+        WidgetFuncBase.setup(self, options.get("name", "Size"))
+
+        self.widget.comboBox.clear()
+        self.widget.comboBox.addItem("Screen space (pixels)", 0)
+        self.widget.comboBox.addItem("World space (map units)", 1)
+
+        self.widget.expression.setExpression(options.get("defVal", "32"))
+
+
+class MarkerSourceWidgetFunc(WidgetFuncBase):
+
+    BUILT_IN = 0
+    QGIS_SYMBOL = 1
+    FILE_URL = 2
+
+    ICON_SIZE = 24
+
+    def __init__(self, widget, mapLayer):
+        WidgetFuncBase.__init__(self, widget, mapLayer)
+        self.iconSize = QSize(self.ICON_SIZE, self.ICON_SIZE)
+        self.symbolWidgets = []
+
+    def setup(self, options=None):
+        """ options: name, symbolWidgets, filterString"""
+        options = options or {}
+        WidgetFuncBase.setup(self, options.get("name", "Source"), lineEdit=None)
+
+        self.widget.comboBox.clear()
+        self.widget.comboBox.addItem("Built-in markers", self.BUILT_IN)
+        self.widget.comboBox.addItem("QGIS symbol", self.QGIS_SYMBOL)
+        self.widget.comboBox.addItem("File / URL", self.FILE_URL)
+
+        self.widget.toolButton.setIconSize(self.iconSize)
+        self.widget.toolButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+
+        self.symbolWidgets = options.get("symbolWidgets", [])
+        self.filterString = options.get("filterString", "")     # TODO:
+
+    def comboBoxSelectionChanged(self, index):
+        mode = self.widget.comboBox.itemData(index)
+
+        widget = self.widget
+        widget.label_2.setVisible(mode == self.FILE_URL)
+        widget.expression.setVisible(mode != self.BUILT_IN)
+        widget.expression.setEnabled(mode != self.QGIS_SYMBOL)
+        widget.toolButton.setVisible(mode != self.BUILT_IN)
+
+        if self.QGIS_SYMBOL:
+            text = "Select symbol..."
+
+            symbol = self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
+            symbol.setColor(QColor(255, 0, 0, 128))
+            symbol.setSizeUnit(Qgis.RenderUnit.Pixels)
+            symbol.setSize(24)
+            self.setButtonIconFromSymbol(symbol)
+        else:
+            text = "..."
+            widget.toolButton.setIcon(QIcon())
+
+        widget.toolButton.setText(text)
+
+        for w in self.symbolWidgets:
+            w.setVisible(mode == self.BUILT_IN)
+
+    def toolButtonClicked(self):
+        mode = self.widget.comboBox.currentData()
+
+        if mode == self.QGIS_SYMBOL:
+            symbol = self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
+            style = QgsStyle.defaultStyle()
+
+            dlg = QgsSymbolSelectorDialog(symbol, style, self.mapLayer, iface.mainWindow(), False)
+
+            if dlg.exec():
+                selected = dlg.symbol()
+                selected.setColor(QColor(255, 0, 0, 128))
+                selected.setSizeUnit(Qgis.RenderUnit.Pixels)
+                selected.setSize(24)
+
+                doc = QDomDocument("qgis_symbol")
+                element = QgsSymbolLayerUtils.saveSymbol("symbol", selected, doc, QgsReadWriteContext())
+                doc.appendChild(element)
+                logger.debug(doc.toString())
+
+                svg = symbolToSvg(selected)
+                logger.debug(svg)
+                with open("D:/selected_symbol.svg", "w", encoding="utf-8") as f:
+                    f.write(svg)
+
+                selected.setColor(QColor(255, 0, 0))
+
+                self.setButtonIconFromSymbol(selected)
+                # self.setButtonIconFromSvg(svg)
+
+        elif mode == self.FILE_URL:
+            workdir = (
+                os.path.dirname(self.widget.expression.expression())
+                or QgsProject.instance().homePath()
+                or QDir.homePath()
+            )
+
+            filepath, _ = QFileDialog.getOpenFileName(None, "Select a file", workdir, self.filterString)
+            if filepath:
+                self.widget.expression.setExpression("'" + filepath + "'")
+
+    def setButtonIconFromSymbol(self, symbol):
+        icon = QgsSymbolLayerUtils.symbolPreviewIcon(symbol, self.iconSize)
+        self.widget.toolButton.setIcon(icon)
+        # image = symbol.asImage(QSize(24, 24), QgsRenderContext())
+        # self.widget.toolButton.setIcon(QIcon(QPixmap.fromImage(image)))
+
+    def setButtonIconFromSvg(self, svg):
+        pixmap = QPixmap()
+        pixmap.loadFromData(svg.encode("utf-8"), "SVG")
+        self.widget.toolButton.setIcon(QIcon(pixmap))
+
+
 class PropertyWidget(QWidget, Ui_ComboEditWidget):
     # function types
     EXPRESSION = 1
@@ -459,17 +586,23 @@ class PropertyWidget(QWidget, Ui_ComboEditWidget):
     COLOR_TEXTURE = 8   # OBSOLETE
     CHECKBOX = 9
     COMBOBOX = 10
+    SPRITE_SIZE = 11
+    MARKER_SRC = 12
 
-    type2funcClass = {EXPRESSION: ExpressionWidgetFunc,
-                      COLOR: ColorWidgetFunc,
-                      FILEPATH: FilePathWidgetFunc,
-                      HEIGHT: HeightWidgetFunc,         # OBSOLETE
-                      LABEL_HEIGHT: LabelHeightWidgetFunc,
-                      OPACITY: OpacityWidgetFunc,
-                      OPTIONAL_COLOR: OptionalColorWidgetFunc,
-                      COLOR_TEXTURE: ColorTextureWidgetFunc,     # OBSOLETE
-                      CHECKBOX: CheckBoxWidgetFunc,
-                      COMBOBOX: ComboBoxWidgetFunc}
+    type2funcClass = {
+        EXPRESSION: ExpressionWidgetFunc,
+        COLOR: ColorWidgetFunc,
+        FILEPATH: FilePathWidgetFunc,
+        HEIGHT: HeightWidgetFunc,         # OBSOLETE
+        LABEL_HEIGHT: LabelHeightWidgetFunc,
+        OPACITY: OpacityWidgetFunc,
+        OPTIONAL_COLOR: OptionalColorWidgetFunc,
+        COLOR_TEXTURE: ColorTextureWidgetFunc,     # OBSOLETE
+        CHECKBOX: CheckBoxWidgetFunc,
+        COMBOBOX: ComboBoxWidgetFunc,
+        SPRITE_SIZE: SpriteSizeWidgetFunc,
+        MARKER_SRC: MarkerSourceWidgetFunc
+    }
 
     FIELDTYPE_ALL = 0
     FIELDTYPE_NUMBER = 1

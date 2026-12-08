@@ -8,20 +8,21 @@ from typing import NamedTuple
 
 from qgis.PyQt.QtCore import Qt, QBuffer, QByteArray, QIODevice, QRectF, QSize
 from qgis.PyQt.QtGui import QColor, QFont, QImage, QPainter
-from qgis.core import Qgis, QgsMapSettings
+from qgis.core import Qgis, QgsMapSettings, QgsProject, QgsRenderContext, QgsStyle
 
 from .base import DataManager
 from ...mapextent import MapExtent
 from ....utils.file import copyFile
 from ....utils.js import image2dataUri, imageFile2dataUri
 from ....utils.logging import logger
-from ....utils.qgis import getLayersByLayerIds
+from ....utils.qgis import getLayersByLayerIds, symbolToSvg
 
 
 class ImageSourceType:
     MAP_IMAGE = 1
     LAYER_IMAGE = 2
     IMAGE_FILE = 3
+    QGIS_SYMBOL = 4     # XML
 
 
 class ImageSource(NamedTuple):
@@ -32,7 +33,8 @@ class ImageSource(NamedTuple):
     extent: MapExtent | None = None
     dataExtent: MapExtent | None = None
     transparent_bg: bool = False
-    format: str = "PNG"     # "WebP" | "PNG" | "JPEG"
+    mapLayerId: str | None = None      # QGIS_SYMBOL needs this
+    format: str = "PNG"     # "WebP" | "PNG" | "JPEG" | "SVG"
     debugText: str = ""
 
 
@@ -113,9 +115,28 @@ class ImageManager(DataManager):
         s = self._list[index]
         if s.type == ImageSourceType.IMAGE_FILE:
             if os.path.isfile(s.src):
+                fmt = self.imageFormat(index)
+                if fmt == "SVG":
+                    with open(s.src, "rb") as f:
+                        return f.read()
                 return QImage(s.src)
             else:
                 logger.warning(f"Image file not found: {s.src}")
+
+        elif s.type == ImageSourceType.QGIS_SYMBOL:
+            mapLayer = QgsProject.instance().mapLayer(s.mapLayerId)
+
+            if s.src:
+                logger.debug("QGIS Symbol source: " + s.src)
+
+            else:
+                symbol = mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
+                symbol.setColor(QColor(255, 0, 0, 128))
+                symbol.setSizeUnit(Qgis.RenderUnit.Pixels)
+                symbol.setSize(24)
+
+                svg = symbolToSvg(symbol)
+                return svg.encode("utf-8")
         else:
             image = self._renderImage(s)
 
@@ -135,6 +156,9 @@ class ImageManager(DataManager):
         if not image:
             return b""
 
+        if isinstance(image, bytes):
+            return image
+
         ba = QByteArray()
         buffer = QBuffer(ba)
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -145,6 +169,9 @@ class ImageManager(DataManager):
         s = self._list[index]
         if s.type == ImageSourceType.IMAGE_FILE:
             return imageFile2dataUri(s.src)
+
+        if s.type == ImageSourceType.QGIS_SYMBOL:
+            return ""   # TODO
 
         image = self.image(index)
         if image:
@@ -157,6 +184,9 @@ class ImageManager(DataManager):
             if os.path.isfile(s.src):
                 copyFile(s.src, path, overwrite=True)
                 return
+
+        elif s.type == ImageSourceType.QGIS_SYMBOL:
+            pass    # TODO:
 
         self.image(index).save(path)
 
