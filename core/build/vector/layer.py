@@ -254,6 +254,10 @@ class VectorLayer:
 
             case PropertyWidget.MARKER_SRC:
                 comboData = wv.get("comboData")
+                if comboData == MarkerSourceWidgetFunc.QGIS_SYMBOL:
+                    xml = wv["editText"]
+                    return "qgs:" + xml
+
                 if comboData == MarkerSourceWidgetFunc.FILE_URL:
                     return self.evaluateExpression(wv["editText"], feat) or ""
 

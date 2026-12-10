@@ -16,6 +16,7 @@ GRID_DEM_OUTPUT_MODE = "grid"       # "grid" or "mesh"
 
 # vector layer
 FEATURES_PER_BLOCK = 500    # max number of features in a data block
+SVG_BASESIZE = 100
 
 # threading
 RUN_BLDR_IN_BKGND = True    # If True, builders run in a worker thread

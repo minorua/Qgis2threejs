@@ -6,14 +6,16 @@
 import os
 import traceback
 
-from qgis.PyQt.QtCore import Qt, QDir, QEvent, QObject, QVariant
-from qgis.PyQt.QtGui import QIcon
+from qgis.PyQt.QtCore import Qt, QDir, QEvent, QObject, QSize, QVariant
+from qgis.PyQt.QtGui import QColor, QIcon
 from qgis.PyQt.QtWidgets import QComboBox, QFileDialog, QWidget
-from qgis.core import QgsApplication, QgsFieldProxyModel, QgsProject
+from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import Qgis, QgsApplication, QgsFieldProxyModel, QgsProject, QgsReadWriteContext, QgsRenderContext, QgsStyle, QgsSymbolLayerUtils
+from qgis.gui import QgsSymbolSelectorDialog
 
 from .ui.widgetComboEdit import Ui_ComboEditWidget
 from ..utils.logging import logger
-from ..utils.qgis import getDEMLayersInProject, selectColor, shortTextFromSelectedLayerIds
+from ..utils.qgis import getDEMLayersInProject, selectColor, shortTextFromSelectedLayerIds, markerSymbolToSvg
 
 
 class WVT:
@@ -466,10 +468,14 @@ class SpriteSizeWidgetFunc(WidgetFuncBase):
 class MarkerSourceWidgetFunc(WidgetFuncBase):
 
     BUILT_IN = 0
-    FILE_URL = 1
+    QGIS_SYMBOL = 1
+    FILE_URL = 2
+
+    ICON_SIZE = 24
 
     def __init__(self, widget, mapLayer):
         WidgetFuncBase.__init__(self, widget, mapLayer)
+        self.iconSize = QSize(self.ICON_SIZE, self.ICON_SIZE)
         self.symbolWidgets = []
 
     def setup(self, options=None):
@@ -479,33 +485,86 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
 
         self.widget.comboBox.clear()
         self.widget.comboBox.addItem("Built-in markers", self.BUILT_IN)
+        self.widget.comboBox.addItem("QGIS symbol", self.QGIS_SYMBOL)
         self.widget.comboBox.addItem("File / URL", self.FILE_URL)
+
+        self.widget.toolButton.setIconSize(self.iconSize)
+        self.widget.toolButton.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
 
         self.symbolWidgets = options.get("symbolWidgets", [])
         self.filterString = options.get("filterString", "")     # TODO:
 
     def comboBoxSelectionChanged(self, index):
-        itemData = self.widget.comboBox.itemData(index)
-        v = bool(itemData)
-
+        mode = self.widget.comboBox.itemData(index)
         widget = self.widget
-        for w in (widget.label_2, widget.expression, widget.toolButton):
-            w.setVisible(v)
+
+        if mode == self.QGIS_SYMBOL:
+            text = "Select symbol..."
+
+            symbol = self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
+            self.setMarkerSymbol(symbol)
+        else:
+            text = "..."
+
+            if widget.expression.expression().startswith("<!DOCTYPE"):
+                widget.expression.setExpression("")
+            widget.toolButton.setIcon(QIcon())
+
+        widget.toolButton.setText(text)
+
+        widget.label_2.setVisible(mode == self.FILE_URL)
+        widget.expression.setVisible(mode != self.BUILT_IN)     # TODO: FILE_URL only
+        widget.toolButton.setVisible(mode != self.BUILT_IN)
 
         for w in self.symbolWidgets:
-            w.setVisible(not v)
+            w.setVisible(mode == self.BUILT_IN)
 
     def toolButtonClicked(self):
-        workdir = (
-            os.path.dirname(self.widget.expression.expression())
-            or QgsProject.instance().homePath()
-            or QDir.homePath()
-        )
+        mode = self.widget.comboBox.currentData()
 
-        filepath, _ = QFileDialog.getOpenFileName(None, "Select a file", workdir, self.filterString)
-        if filepath:
-            self.widget.expression.setExpression("'" + filepath + "'")
+        if mode == self.QGIS_SYMBOL:
+            symbol = self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
+            style = QgsStyle.defaultStyle()
 
+            dlg = QgsSymbolSelectorDialog(symbol, style, self.mapLayer, self.widget, False)
+
+            if dlg.exec():
+                self.setMarkerSymbol(dlg.symbol())
+
+        elif mode == self.FILE_URL:
+            workdir = (
+                os.path.dirname(self.widget.expression.expression())
+                or QgsProject.instance().homePath()
+                or QDir.homePath()
+            )
+
+            filepath, _ = QFileDialog.getOpenFileName(None, "Select a file", workdir, self.filterString)
+            if filepath:
+                self.widget.expression.setExpression("'" + filepath + "'")
+
+    def setMarkerSymbol(self, symbol):
+        symbol.setColor(QColor(255, 0, 0, 128))
+        symbol.setSizeUnit(Qgis.RenderUnit.Pixels)
+        symbol.setSize(24)
+
+        icon = QgsSymbolLayerUtils.symbolPreviewIcon(symbol, self.iconSize)
+        self.widget.toolButton.setIcon(icon)
+
+        doc = QDomDocument("qs")
+        element = QgsSymbolLayerUtils.saveSymbol("s", symbol, doc, QgsReadWriteContext())
+        doc.appendChild(element)
+        xml = doc.toString()
+        self.widget.expression.setExpression(xml)
+
+        # TODO: remove
+        svg = markerSymbolToSvg(symbol)
+        logger.debug(xml)
+        logger.debug(svg.decode("utf-8"))
+        with open("D:/selected_symbol.svg", "wb") as f:
+            f.write(svg)
+
+    def setButtonIconFromSymbol(self, symbol):
+        pass
 
 class PropertyWidget(QWidget, Ui_ComboEditWidget):
     # function types

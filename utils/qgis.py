@@ -2,11 +2,20 @@
 # (C) 2013 Minoru Akagi
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+from qgis.PyQt.QtCore import Qt, QBuffer, QByteArray, QDir, QEvent, QIODevice, QObject, QPointF, QRectF, QSize, QVariant
+from qgis.PyQt.QtGui import QColor, QIcon, QPainter, QPixmap
+from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
+from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import Qgis, QgsProject, QgsReadWriteContext, QgsRenderContext, QgsStyle, QgsSymbolLayerUtils
+from qgis.gui import QgsSymbolSelectorDialog
+from qgis.utils import iface
+
 
 from qgis.core import Qgis, QgsProject
 from qgis.gui import QgsCompoundColorWidget
 
+from ..conf import SVG_BASESIZE
 from ..core.const import LayerType
 
 
@@ -129,3 +138,37 @@ def selectColor(parent=None):
 
     if dlg.exec():
         return widget.color()
+
+
+def markerSymbolToSvg(symbol, size=None, dpi=96, antialias=True) -> bytes:
+    """
+    symbol: QgsMarkerSymbol
+    """
+    size = size or QSize(SVG_BASESIZE, SVG_BASESIZE)
+
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+
+    generator = QSvgGenerator()
+    generator.setTitle("")
+    generator.setDescription("")
+    generator.setOutputDevice(buf)
+    generator.setResolution(dpi)
+    generator.setSize(size)
+    generator.setViewBox(QRectF(0, 0, size.width(), size.height()))
+
+    painter = QPainter(generator)
+    if antialias:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+    context = QgsRenderContext.fromQPainter(painter)
+    context.setFlag(Qgis.RenderContextFlag.ForceVectorOutput, True)
+
+    symbol.startRender(context)
+    symbol.renderPoint(QPointF(size.width() / 2, size.height() / 2), None, context)
+    symbol.stopRender(context)
+
+    painter.end()
+    buf.close()
+    return bytes(ba)
