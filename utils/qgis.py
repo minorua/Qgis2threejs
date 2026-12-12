@@ -140,7 +140,7 @@ def selectColor(parent=None):
         return widget.color()
 
 
-def markerSymbolToSvg(symbol, size=None, dpi=96, antialias=True) -> bytes:
+def markerSymbolToSvg(symbol, size=None, dpi=96) -> bytes:
     """
     symbol: QgsMarkerSymbol
     """
@@ -159,9 +159,6 @@ def markerSymbolToSvg(symbol, size=None, dpi=96, antialias=True) -> bytes:
     generator.setViewBox(QRectF(0, 0, size.width(), size.height()))
 
     painter = QPainter(generator)
-    if antialias:
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-
     context = QgsRenderContext.fromQPainter(painter)
     context.setFlag(Qgis.RenderContextFlag.ForceVectorOutput, True)
 
