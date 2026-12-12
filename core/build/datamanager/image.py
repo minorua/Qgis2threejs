@@ -128,6 +128,8 @@ class ImageManager(DataManager):
         elif s.type == ImageSourceType.QGIS_SYMBOL:
             mapLayer = QgsProject.instance().mapLayer(s.mapLayerId)
 
+            logger.debug(f"Symbol source is {s.src[0:20]}")
+
             if s.src:
                 doc = QDomDocument()
                 success, error_msg, error_line, error_col = doc.setContent(s.src)
@@ -137,9 +139,13 @@ class ImageManager(DataManager):
 
                 symbol = QgsSymbolLayerUtils.loadSymbol(doc.documentElement(), QgsReadWriteContext())
             else:
-                symbol = mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
+                symbols = mapLayer.renderer().symbols(QgsRenderContext())
+                symbol = symbols[0].clone()
 
-            symbol.setColor(QColor(255, 0, 0, 128))
+                logger.debug(f"Symbol count is {len(symbols)}")
+
+            SVG_TARGET_RGBA = (255, 0, 0, 128)
+            symbol.setColor(QColor(*SVG_TARGET_RGBA))
             symbol.setSizeUnit(Qgis.RenderUnit.Pixels)
             symbol.setSize(SVG_BASESIZE)
 

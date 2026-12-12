@@ -477,6 +477,7 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
         WidgetFuncBase.__init__(self, widget, mapLayer)
         self.iconSize = QSize(self.ICON_SIZE, self.ICON_SIZE)
         self.symbolWidgets = []
+        self.customSymbolXml = ""
 
     def setup(self, options=None):
         """ options: name, symbolWidgets, filterString"""
@@ -505,8 +506,6 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
     def comboBoxSelectionChanged(self, index):
         mode = self.widget.comboBox.itemData(index)
         widget = self.widget
-        editText = widget.expression.expression()
-        isSymbolSet = editText.startswith("<!DOCTYPE")
 
         if mode == self.QGIS_SYMBOL:
             label = "Symbol"
@@ -515,19 +514,17 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
             popupMenu = self.ctxMenu
             sizePolicy = QSizePolicy.Policy.Preferred
 
-            if isSymbolSet:
+            symbol = None
+            if self.customSymbolXml:
                 doc = QDomDocument()
-                success, error_msg, error_line, error_col = doc.setContent(editText)
+                success, error_msg, error_line, error_col = doc.setContent(self.customSymbolXml)
 
                 if not success:
                     raise ValueError(f"Failed to parse XML: {error_msg} (line: {error_line})")
 
                 symbol = QgsSymbolLayerUtils.loadSymbol(doc.documentElement(), QgsReadWriteContext())
-            else:
-                symbol = self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
 
-            if symbol:
-                self.setMarkerSymbol(symbol)
+            self.setMarkerSymbol(symbol)
 
             widget.toolButton.setMenu(self.ctxMenu)
         else:
@@ -537,14 +534,11 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
             popupMenu = None
             sizePolicy = QSizePolicy.Policy.Fixed
 
-            if isSymbolSet:
-                widget.expression.setExpression("")
-
             widget.toolButton.setIcon(QIcon())
 
         widget.label_2.setText(label)
         widget.label_2.setVisible(bool(label))
-        widget.expression.setVisible(mode == self.FILE_URL)
+        widget.expression.setVisible(mode == self.FILE_URL) #TODO
 
         widget.toolButton.setText(text)
         widget.toolButton.setPopupMode(popupMode)
@@ -554,13 +548,6 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
 
         for w in self.symbolWidgets:
             w.setVisible(mode == self.BUILT_IN)
-
-    def setValues(self, vals):
-        # Set the expression first, then the combo box's current index.
-        self.widget.expression.setExpression(vals["editText"])
-        index = self.widget.comboBox.findData(vals["comboData"])
-        if index != -1:
-            self.widget.comboBox.setCurrentIndex(index)
 
     def toolButtonClicked(self):
         mode = self.widget.comboBox.currentData()
@@ -585,36 +572,53 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
             if filepath:
                 self.widget.expression.setExpression("'" + filepath + "'")
 
-    def resetSymbol(self):
-        self.widget.expression.setExpression("")
+    def setMarkerSymbol(self, symbol=None):
+        s = symbol or self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
 
-        symbol = self.mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
-        if symbol:
-            self.setMarkerSymbol(symbol)
+        s.setColor(QColor(255, 0, 0, 128))
+        s.setSizeUnit(Qgis.RenderUnit.Pixels)
+        s.setSize(24)
 
-    def setMarkerSymbol(self, symbol):
-        symbol.setColor(QColor(255, 0, 0, 128))
-        symbol.setSizeUnit(Qgis.RenderUnit.Pixels)
-        symbol.setSize(24)
-
-        icon = QgsSymbolLayerUtils.symbolPreviewIcon(symbol, self.iconSize)
+        icon = QgsSymbolLayerUtils.symbolPreviewIcon(s, self.iconSize)
         self.widget.toolButton.setIcon(icon)
 
-        doc = QDomDocument("qs")
-        element = QgsSymbolLayerUtils.saveSymbol("s", symbol, doc, QgsReadWriteContext())
-        doc.appendChild(element)
-        xml = doc.toString()
-        self.widget.expression.setExpression(xml)
+        if symbol:
+            doc = QDomDocument("qs")
+            element = QgsSymbolLayerUtils.saveSymbol("s", s, doc, QgsReadWriteContext())
+            doc.appendChild(element)
+            self.customSymbolXml = doc.toString()
+        else:
+            self.customSymbolXml = ""
 
         # TODO: remove
-        # svg = markerSymbolToSvg(symbol)
-        # logger.debug(xml)
+        # svg = markerSymbolToSvg(s)
+        # logger.debug(expr)
         # logger.debug(svg.decode("utf-8"))
         # with open("D:/selected_symbol.svg", "wb") as f:
         #    f.write(svg)
 
-    def setButtonIconFromSymbol(self, symbol):
-        pass
+    def resetSymbol(self):
+        self.customSymbolXml = ""
+        self.setMarkerSymbol()
+
+    def values(self):
+        d = super().values()
+        if d["comboData"] == self.QGIS_SYMBOL:
+            d["editText"] = self.customSymbolXml
+        return d
+
+    def setValues(self, vals):
+        comboData, editText = vals["comboData"], vals["editText"]
+
+        index = self.widget.comboBox.findData(comboData)
+        if index != -1:
+            self.widget.comboBox.setCurrentIndex(index)
+
+        if comboData == self.QGIS_SYMBOL:
+            self.customSymbolXml = editText
+        else:
+            self.widget.expression.setExpression(editText)
+
 
 class PropertyWidget(QWidget, Ui_ComboEditWidget):
     # function types
