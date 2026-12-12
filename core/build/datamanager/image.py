@@ -135,8 +135,7 @@ class ImageManager(DataManager):
                 if not success:
                     raise ValueError(f"Failed to parse XML: {error_msg} (line: {error_line})")
 
-                context = QgsReadWriteContext()
-                symbol = QgsSymbolLayerUtils.loadSymbol(doc.documentElement(), context)
+                symbol = QgsSymbolLayerUtils.loadSymbol(doc.documentElement(), QgsReadWriteContext())
             else:
                 symbol = mapLayer.renderer().symbols(QgsRenderContext())[0].clone()
 
