@@ -15,7 +15,7 @@ from .base import DataManager
 from ...mapextent import MapExtent
 from ....conf import SVG_BASESIZE
 from ....utils.file import copyFile
-from ....utils.js import image2dataUri, imageFile2dataUri
+from ....utils.js import image2dataUri, imageFile2dataUri, svg2dataUri
 from ....utils.logging import logger
 from ....utils.qgis import getLayersByLayerIds, markerSymbolToSvg
 
@@ -184,7 +184,7 @@ class ImageManager(DataManager):
             return imageFile2dataUri(s.src)
 
         if s.type == ImageSourceType.QGIS_SYMBOL:
-            return ""   # TODO
+            return svg2dataUri(self.imageBytes(index))
 
         image = self.image(index)
         if image:

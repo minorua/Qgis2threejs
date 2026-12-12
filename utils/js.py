@@ -122,10 +122,10 @@ def image2dataUri(image, fmt="PNG"):
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     image.save(buffer, fmt)
 
-    fmt = fmt.lower()
-    if fmt == "svg":
-        fmt += "+xml"
-    return f"data:image/{fmt};base64," + ba.toBase64().data().decode("ascii")
+    return f"data:image/{fmt.lower()};base64," + ba.toBase64().data().decode("ascii")
+
+def svg2dataUri(svg: bytes):
+    return f"data:image/svg+xml;base64," + base64.b64encode(svg).decode("ascii")
 
 
 def base64file(file_path):
