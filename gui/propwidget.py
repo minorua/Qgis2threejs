@@ -507,14 +507,8 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
         mode = self.widget.comboBox.itemData(index)
         widget = self.widget
 
-        if mode == self.QGIS_SYMBOL:
-            label = "Symbol"
-            text = "Select symbol..."
-            popupMode = QToolButton.ToolButtonPopupMode.MenuButtonPopup
-            popupMenu = self.ctxMenu
-            sizePolicy = QSizePolicy.Policy.Preferred
-
-            symbol = None
+        sym = bool(mode == self.QGIS_SYMBOL)
+        if sym:
             if self.customSymbolXml:
                 doc = QDomDocument()
                 success, error_msg, error_line, error_col = doc.setContent(self.customSymbolXml)
@@ -523,27 +517,25 @@ class MarkerSourceWidgetFunc(WidgetFuncBase):
                     raise ValueError(f"Failed to parse XML: {error_msg} (line: {error_line})")
 
                 symbol = QgsSymbolLayerUtils.loadSymbol(doc.documentElement(), QgsReadWriteContext())
+            else:
+                symbol = None
 
             self.setMarkerSymbol(symbol)
-
-            widget.toolButton.setMenu(self.ctxMenu)
         else:
-            label = ""
-            text = "..."
-            popupMode = QToolButton.ToolButtonPopupMode.DelayedPopup
-            popupMenu = None
-            sizePolicy = QSizePolicy.Policy.Fixed
-
             widget.toolButton.setIcon(QIcon())
+
+
+        label = "Symbol" if sym else ""
+        popupMode = QToolButton.ToolButtonPopupMode.MenuButtonPopup if sym else QToolButton.ToolButtonPopupMode.DelayedPopup
+        sizePolicy = QSizePolicy.Policy.Preferred if sym else QSizePolicy.Policy.Fixed
 
         widget.label_2.setText(label)
         widget.label_2.setVisible(bool(label))
         widget.expression.setVisible(mode == self.FILE_URL) #TODO
-
-        widget.toolButton.setText(text)
+        widget.toolButton.setText("Select symbol..." if sym else "...")
+        widget.toolButton.setMenu(self.ctxMenu if sym else None)
         widget.toolButton.setPopupMode(popupMode)
         widget.toolButton.setSizePolicy(sizePolicy, sizePolicy)
-        widget.toolButton.setMenu(popupMenu)
         widget.toolButton.setVisible(mode != self.BUILT_IN)
 
         for w in self.symbolWidgets:
