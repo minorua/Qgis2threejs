@@ -944,7 +944,7 @@ app.highlightFeature = (object) => {
     if (object === null) return;
 
     const layer = app.scene.mapLayers[object.userData.layerId];
-    if (!layer || !("objType" in layer.properties) || layer.properties.objType == "Billboard") return;
+    if (!layer || !("objType" in layer.properties) || ["Marker", "Billboard"].includes(layer.properties.objType)) return;
 
     // create a highlight object (if layer type is Point, slightly bigger than the object)
     const s = (layer.type == LayerType.Point) ? 1.01 : 1;

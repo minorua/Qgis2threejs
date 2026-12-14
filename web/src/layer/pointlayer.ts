@@ -3,8 +3,9 @@
 
 import { THREE } from "../three.js";
 
-import { deg2rad, LayerType, UV } from "../core.js";
+import { app, deg2rad, LayerType, UV } from "../core.js";
 import { BuilderBase, VectorLayer } from "./vectorlayer.js";
+import { MarkerMaterial } from "../material.js";
 import { Models } from "../model.js";
 
 import type { GeomData, Vec3, FeatureBlockData, FeatureData, ModelObject, PointLayerProperties, VectorLayerData } from "../types.js";
@@ -13,10 +14,26 @@ import type { Scene } from "../scene.js";
 
 const HALF_PI = Math.PI / 2;
 
+let errorMaterial: {
+    mtl: THREE.SpriteMaterial,
+    callbackOnLoad: (callback: () => void) => void
+} | undefined;
+
+function getErrorMaterial() {
+    if (!errorMaterial) {
+        errorMaterial = {
+            mtl: new THREE.SpriteMaterial({ color: 0xffffff }),
+            callbackOnLoad: () => {}
+        };
+    }
+    return errorMaterial;
+}
+
 
 export class PointLayer extends VectorLayer {
 
     BuilderFactory = {
+        "Marker": MarkerBuilder,
         "Sphere": SphereBuilder,
         "Cylinder": CylinderBuilder,
         "Cone": ConeBuilder,
@@ -221,6 +238,75 @@ class PointBuilder extends Builder {
 }
 
 
+class MarkerBuilder extends Builder {
+
+    type = "Marker";
+
+    build(features: FeatureData[], startIndex: number) {
+        const { layer } = this;
+        const { materials } = layer;
+        const sizeAttenuation = layer.properties.sizeAttenuation;
+
+        features.forEach((f, fidx) => {
+            let markerMaterial, coloredMtl, center;
+            if (f.mtl) {
+                markerMaterial = materials.mtl(f.mtl.idx) as MarkerMaterial;
+                center = markerMaterial.texture.userData.center;
+                coloredMtl = markerMaterial.get(f.mtl.c, f.mtl.o) as THREE.SpriteMaterial;
+                materials.add(coloredMtl);
+            }
+            else {
+                markerMaterial = getErrorMaterial();
+                center = [0.5, 0];
+                coloredMtl = markerMaterial.mtl;
+                console.warn(`[${layer.properties.name}] Marker: There is a missing material.`);
+            }
+
+            coloredMtl.sizeAttenuation = sizeAttenuation;
+
+            const { size, pts } = f.geom as GeomData;
+            const sprites = [];
+            for (const pt of pts as Vec3[]) {
+                const sprite = new THREE.Sprite(coloredMtl);
+                sprite.center.fromArray(center);
+                sprite.position.fromArray(pt);
+                sprite.userData.properties = f.prop;
+                sprites.push(sprite);
+            }
+
+            layer.addFeature(startIndex + fidx, f, sprites);
+
+            markerMaterial.callbackOnLoad(() => {
+                if (sizeAttenuation) {
+                    const image = coloredMtl.map.image as HTMLImageElement;
+                    const sx = size * image.width / image.height;
+
+                    for (const sprite of sprites) {
+                        sprite.scale.set(sx, size, 1);
+                    }
+                }
+                else {
+                    setSpritePixelSize(size, sprites, app.renderer, app.camera);
+                }
+            });
+        });
+    }
+
+}
+
+
+function setSpritePixelSize (pxH, sprites, renderer, camera) {
+    const h = renderer.domElement.clientHeight;
+    const k = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / h;
+
+    for (const sprite of sprites) {
+        const img = sprite.material.map.image;
+        const sy = pxH * k;
+        sprite.scale.set(sy * img.width / img.height, sy, 1);
+    }
+}
+
+
 class BillboardBuilder extends Builder {
 
     type = "Billboard";
@@ -229,17 +315,12 @@ class BillboardBuilder extends Builder {
         const { layer } = this;
         const { materials } = layer;
 
-        const errMtl = {
-            mtl: new THREE.SpriteMaterial({ color: 0xffffff }),
-            callbackOnLoad: () => { }
-        };
-
         features.forEach((f, fidx) => {
-            const material = (f.mtl) ? materials.array[f.mtl.idx] : errMtl;
+            const material = (f.mtl) ? materials.array[f.mtl.idx] : getErrorMaterial();
             const mtl = material.mtl as THREE.SpriteMaterial;
 
             if (!f.mtl) {
-                console.warn("[" + layer.properties.name + "] Billboard: There is a missing material.");
+                console.warn(`[${layer.properties.name}] Billboard: There is a missing material.`);
             }
 
             const { size, pts } = f.geom as GeomData;

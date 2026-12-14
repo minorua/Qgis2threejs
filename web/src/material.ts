@@ -20,7 +20,7 @@ export class Material {
 
 	set(material: THREE.Material) {
 		this.mtl = material;
-		this.origTransparent = false;
+		this.origTransparent = material.transparent;
 		return this;
 	}
 
@@ -51,6 +51,8 @@ export class Material {
 					this._loadCompleted(callback);
 				});
 			}
+			opt.map.userData.stroke = Boolean(m.image.stroke);
+			opt.map.userData.center = m.image.center;
 			opt.map.anisotropy = conf.texture.anisotropy;
 			opt.map.colorSpace = THREE.SRGBColorSpace;
 			defer = true;
@@ -114,6 +116,10 @@ export class Material {
 					opt.color = 0xffffff;
 					this.mtl = new THREE.SpriteMaterial(opt);
 					break;
+
+				case MaterialType.Marker:
+					this.mtl = new MarkerMaterial(opt.map);
+					break;
 			}
 		}
 
@@ -128,6 +134,7 @@ export class Material {
 		}
 		this._callbacks.length = 0;
 
+		if (this.mtl instanceof MarkerMaterial) this.mtl._loadCompleted();
 		if (anotherCallback) anotherCallback();
 	}
 
@@ -182,7 +189,7 @@ export class Materials extends THREE.EventDispatcher {
 		}
 	}
 
-	mtl(index: number) {
+	mtl(index: number): THREE.Material | MarkerMaterial {
 		return this.array[index].mtl;
 	}
 
@@ -226,6 +233,8 @@ export class Materials extends THREE.EventDispatcher {
 
 	getOpacity(groupId?: number): number {
 		for (const m of this.array) {
+			if (m.mtl instanceof MarkerMaterial) continue;
+
 			if (groupId === undefined || m.groupId === groupId) {
 				return m.mtl.opacity;
 			}
@@ -284,3 +293,88 @@ const MaterialFactory = {
 	[MaterialType.MeshToon]: THREE.MeshToonMaterial,
 	[MaterialType.MeshStandard]: THREE.MeshStandardMaterial
 };
+
+
+export class MarkerMaterial {
+
+	loaded = false;
+	materials: Map<string, THREE.SpriteMaterial> = new Map();
+    texture: THREE.Texture | null = null;
+
+	private _callbacks: (() => void)[] = [];
+
+	constructor(texture: THREE.Texture = null) {
+		this.texture = texture;
+	}
+
+	loadTexture(url: string): THREE.Texture {
+		const loader = new THREE.TextureLoader(app.loadingManager);
+		this.texture = loader.load(url, () => this._loadCompleted());
+		return this.texture;
+	}
+
+    get(color: number, opacity: number = 1): THREE.SpriteMaterial {
+		const key = `${color}:${opacity}`;
+		const material = this.materials.get(key);
+		if (material) return material;
+
+		const opt = {
+			color,
+			map: this.texture,
+			opacity,
+			transparent: true
+		};
+
+		if (this.texture.userData.stroke) {
+			// this.texture.minFilter = THREE.NearestFilter;
+			// this.texture.magFilter = THREE.NearestFilter;
+		}
+
+		const range = (this.texture.userData.stroke) ? "0.004, 0.01" : "0.2, 0.4";
+
+		const m = new THREE.SpriteMaterial(opt);
+		m.onBeforeCompile = (shader) => {
+			shader.fragmentShader = shader.fragmentShader.replace(
+				'#include <map_fragment>',
+				`
+vec4 texel = texture2D( map, vMapUv );
+
+const float targetA = 170.0 / 255.0;
+float w = 1.0 - smoothstep( {RANGE}, abs( texel.a - targetA ) );
+
+diffuseColor.rgb = mix( texel.rgb, diffuse, w );
+diffuseColor.a  *= mix( texel.a, 1.0, w );
+`.replace("{RANGE}", range)
+			);
+		};
+
+		this.materials.set(key, m);
+		return m;
+	}
+
+    dispose() {
+        this.materials.forEach(m => m.dispose());
+        this.materials.clear();
+
+		if (this.texture) this.texture.dispose();
+		this.texture = null;
+	}
+
+	callbackOnLoad(callback: () => void) {
+		if (this.loaded) return callback();
+
+		this._callbacks.push(callback);
+	}
+
+	_loadCompleted(anotherCallback?: () => void) {
+		this.loaded = true;
+
+		for (const callback of this._callbacks) {
+			callback();
+		}
+		this._callbacks.length = 0;
+
+		if (anotherCallback) anotherCallback();
+	}
+
+}

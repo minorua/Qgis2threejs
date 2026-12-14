@@ -56,6 +56,7 @@ export const MaterialType = {
 	MeshLine: 4,
 	Sprite: 5,
 	Point: 6,
+	Marker: 9,
 
 	Unknown: -1
 
@@ -75,7 +76,8 @@ export type VectorMaterialType =
 	| typeof MaterialType.Line
 	| typeof MaterialType.MeshLine
 	| typeof MaterialType.Sprite
-	| typeof MaterialType.Point;
+	| typeof MaterialType.Point
+	| typeof MaterialType.Marker;
 
 export type DEMMaterial =
 	| THREE.MeshLambertMaterial
