@@ -74,7 +74,7 @@ interface VectorLayerPropertiesBase extends LayerProperties {
 
 export interface PointLayerProperties extends VectorLayerPropertiesBase {
     type: "point";
-    objType: "Point" | "Sphere" | "Cylinder" | "Cone" | "Box" | "Disk" | "Plane" | "Billboard" | "3D Model";
+    objType: "Point" | "Marker" | "Sphere" | "Cylinder" | "Cone" | "Box" | "Disk" | "Plane" | "Billboard" | "3D Model";
 }
 
 export interface LineLayerProperties extends VectorLayerPropertiesBase {
