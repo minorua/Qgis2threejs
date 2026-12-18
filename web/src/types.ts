@@ -69,6 +69,7 @@ interface VectorLayerPropertiesBase extends LayerProperties {
     objType: string;
     fieldNames?: string[];
     label?: LabelProperties;
+    sizeAttenuation?: boolean;  // Marker type
 }
 
 export interface PointLayerProperties extends VectorLayerPropertiesBase {

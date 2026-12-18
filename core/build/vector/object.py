@@ -6,7 +6,9 @@
 from ..datamanager.material import MaterialManager, MaterialType
 from ...const import LayerType, PropertyID as PID
 from ...geometry import PolygonGeometry, TINGeometry
+from ....core.exportsettings import Layer
 from ....gui.propwidget import PropertyWidget, WVT
+from ....utils.js import int_color
 
 
 class ObjectTypeBase:
@@ -32,12 +34,15 @@ class ObjectTypeBase:
         """Setup UI widgets for object type properties.
 
         This method is called to configure the property widgets displayed in the UI
-        for this object type. Subclasses should override this to define custom properties.
+        for this object type. Subclasses can override this to define custom properties.
 
         Args:
             ppage: VectorPropertyPage widget to setup
         """
-        pass
+        ppage.setupWidgets()
+
+    def layerProperties(self, layer: Layer):
+        return {}
 
     def material(self, feat):
         """Get material properties for a feature.
@@ -141,6 +146,32 @@ class PointType(PointTypeBase):
         for pt in geom.toList():
             v.extend(pt)
         return {"pts": v}
+
+
+class MarkerType(PointTypeBase):
+
+    name = "Marker"
+    pids = [PID.MARKER_SRC, PID.MARKER_SIZE, PID.C, PID.OP]
+
+    def layerProperties(self, layer: Layer):
+        d = super().layerProperties(layer)
+        size_mode = layer.properties.get(PID.PID_NAME_DICT[PID.MARKER_SIZE], {}).get("comboData")
+        d["sizeAttenuation"] = bool(size_mode)        # 0: screen, 1: world
+        return d
+
+    def material(self, feat):
+        d = {
+            "idx": self.mtlManager.getMarkerImageIndex(feat.prop(PID.MARKER_SRC)),
+            "o": feat.prop(PID.OP)
+        }
+        d["c"] = int_color(feat.prop(PID.C))
+        return d
+
+    def geometry(self, feat, geom):
+        return {
+            "pts": geom.toList(),
+            "size": feat.prop(PID.MARKER_SIZE)
+        }
 
 
 class SphereType(PointBasicTypeBase):
@@ -449,9 +480,6 @@ class PolygonType(PolygonTypeBase):
     name = "Polygon"
     pids = [PID.C, PID.OP]
 
-    def setupWidgets(self, ppage):
-        ppage.setupWidgets()
-
     def material(self, feat):
         return {
             "idx": self.mtlManager.getMeshIndex(color=feat.prop(PID.C), opacity=feat.prop(PID.OP), flat=True, doubleSide=True)
@@ -641,6 +669,7 @@ class ModelFileType(PointTypeBase):
 class ObjectType:
 
     # point
+    Marker = MarkerType
     Sphere = SphereType
     Cylinder = CylinderType
     Cone = ConeType
@@ -665,7 +694,7 @@ class ObjectType:
     Overlay = OverlayType
 
     Grouped = {
-        LayerType.POINT: [SphereType, CylinderType, ConeType, BoxType, DiskType, PlaneType, PointType, BillboardType, ModelFileType],
+        LayerType.POINT: [MarkerType, SphereType, CylinderType, ConeType, BoxType, DiskType, PlaneType, PointType, BillboardType, ModelFileType],
         LayerType.LINESTRING: [LineType, ThickLineType, PipeType, ConeLineType, BoxLineType, WallType],
         LayerType.POLYGON: [PolygonType, ExtrudedType, OverlayType]
     }

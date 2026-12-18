@@ -143,6 +143,8 @@ def resolveSymbol(xml, mapLayer_or_id=None):
     if mapLayer_or_id:
         return getLayerSymbol(mapLayer_or_id)
 
+    return None
+
 
 def loadSymbolFromXml(xml):
     doc = QDomDocument()

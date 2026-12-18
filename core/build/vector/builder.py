@@ -37,7 +37,7 @@ class VectorLayerBuilder(LayerBuilderBase):
         """See `LayerBuilderBase.__init__()` for argument details."""
         super().__init__(layer, settings, imageManager, buildOptions, assetDestination, progress, log)
 
-        self.materialManager = MaterialManager(imageManager, settings.materialType())
+        self.materialManager = MaterialManager(imageManager, layer, settings.materialType())
         self.modelManager = ModelManager(settings)
 
         self.clipExtent = None
@@ -177,7 +177,7 @@ class VectorLayerBuilder(LayerBuilderBase):
             p["label"] = label
 
         # object-type-specific properties
-        # p.update(self.vlayer.ot.layerProperties(self.settings, self))
+        p.update(self.vlayer.ot.layerProperties(self.layer))
         return p
 
     def buildTasks(self):
