@@ -74,6 +74,14 @@ export class PointLayer extends VectorLayer {
         super.buildLabels(features, f => f.geom.pts);
     }
 
+    canvasSizeChanged(): void {
+        if (this.properties.objType === "Marker") {
+            for (const f of this.features) {
+                setSpritePixelSize(f.geom.size, f.objs, app.renderer, app.camera);
+            }
+        }
+    }
+
 }
 
 

@@ -122,7 +122,9 @@ export class MapLayer extends THREE.EventDispatcher {
 		this.materials.setWireframeMode(wireframe);
 	}
 
-	requestRender() {
+	canvasSizeChanged(): void {}
+
+	requestRender(): void {
 		this.dispatchEvent({ type: "renderRequest" });
 	}
 

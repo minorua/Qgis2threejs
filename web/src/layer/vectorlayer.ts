@@ -41,7 +41,7 @@ export class VectorLayer extends MapLayer {
 			obj.userData.featureIdx = featureIdx;
 		}
 
-		const f: Feature = feature;
+		const f = feature as Feature;
 		f.objs = objs;
 
 		this.features[featureIdx] = f;

@@ -181,6 +181,12 @@ export class Scene extends THREE.Scene {
 		}
 	}
 
+	canvasSizeChanged() {
+		for (const id in this.mapLayers) {
+			this.mapLayers[id].canvasSizeChanged();
+		}
+	}
+
 	requestRender() {
 		this.dispatchEvent({ type: "renderRequest" });
 	}
