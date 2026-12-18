@@ -2,12 +2,17 @@
 # (C) 2013 Minoru Akagi
 # SPDX-License-Identifier: GPL-2.0-or-later
 
+from qgis.PyQt.QtCore import Qt, QBuffer, QByteArray, QIODevice, QPointF, QRectF, QSize
+from qgis.PyQt.QtGui import QColor, QPainter
+from qgis.PyQt.QtSvg import QSvgGenerator
 from qgis.PyQt.QtWidgets import QDialog, QDialogButtonBox, QVBoxLayout
-
-from qgis.core import Qgis, QgsProject
+from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import Qgis, QgsProject, QgsReadWriteContext, QgsRenderContext, QgsSymbolLayerUtils
 from qgis.gui import QgsCompoundColorWidget
 
+from ..conf import SVG_BASESIZE, SVG_TARGET_ALPHA
 from ..core.const import LayerType
+from ..utils.logging import logger
 
 
 def getLayersInProject():
@@ -129,3 +134,102 @@ def selectColor(parent=None):
 
     if dlg.exec():
         return widget.color()
+
+
+def resolveSymbol(xml, mapLayer_or_id=None):
+    if xml:
+        return loadSymbolFromXml(xml)
+
+    if mapLayer_or_id:
+        return getLayerSymbol(mapLayer_or_id)
+
+
+def loadSymbolFromXml(xml):
+    doc = QDomDocument()
+    success, error_msg, error_line, error_col = doc.setContent(xml)
+    if success:
+        return QgsSymbolLayerUtils.loadSymbol(doc.documentElement(), QgsReadWriteContext())
+
+    logger.error(f"Failed to parse XML: {error_msg} (line: {error_line})")
+    return None
+
+
+def getLayerSymbol(mapLayer_or_id):
+    mapLayer = QgsProject.instance().mapLayer(mapLayer_or_id) if isinstance(mapLayer_or_id, str) else mapLayer_or_id
+    symbols = mapLayer.renderer().symbols(QgsRenderContext())
+    return symbols[0].clone()
+
+
+def getStrokeColor(symbol):
+    """Returns the first valid stroke color found in the symbol, including sub-symbols, or None if not found."""
+    for i in range(symbol.symbolLayerCount()):
+        sl = symbol.symbolLayer(i)
+
+        color = sl.strokeColor()
+        if color.isValid():
+            return color
+
+        subSymbol = sl.subSymbol()
+        if subSymbol:
+            color = getStrokeColor(subSymbol)
+            if color.isValid():
+                return color
+
+    return None
+
+
+def hasStroke(symbol):
+    for i in range(symbol.symbolLayerCount()):
+        sl = symbol.symbolLayer(i)
+
+        if hasattr(sl, "strokeStyle"):
+            if sl.strokeStyle() != Qt.PenStyle.NoPen:
+                return True
+
+        elif hasattr(sl, "strokeWidth") and sl.strokeWidth() > 0:   # svg
+            return True
+
+        subSymbol = sl.subSymbol()
+        if subSymbol and hasStroke(subSymbol):
+            return True
+
+    return False
+
+
+def svgFromMarkerSymbol(symbol, forRecolor=True, size=None, dpi=96) -> bytes:
+    """
+    symbol: QgsMarkerSymbol
+    """
+    if forRecolor:
+        targetColor = getStrokeColor(symbol) or QColor(0, 0, 0)
+        targetColor.setAlpha(SVG_TARGET_ALPHA)
+        symbol.setColor(targetColor)
+
+    symbol.setSizeUnit(Qgis.RenderUnit.Pixels)
+    symbol.setSize(SVG_BASESIZE)
+
+    size = size or QSize(SVG_BASESIZE, SVG_BASESIZE)
+
+    ba = QByteArray()
+    buf = QBuffer(ba)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+
+    generator = QSvgGenerator()
+    generator.setTitle("")
+    generator.setDescription("")
+    generator.setOutputDevice(buf)
+    generator.setResolution(dpi)
+    generator.setSize(size)
+    generator.setViewBox(QRectF(0, 0, size.width(), size.height()))
+
+    painter = QPainter(generator)
+    context = QgsRenderContext.fromQPainter(painter)
+    context.setFlag(Qgis.RenderContextFlag.ForceVectorOutput, True)
+
+    symbol.startRender(context)
+    symbol.renderPoint(QPointF(size.width() / 2, size.height() / 2), None, context)
+    symbol.stopRender(context)
+
+    painter.end()
+    buf.close()
+    return bytes(ba)
