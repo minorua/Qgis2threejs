@@ -186,6 +186,8 @@ function setupScene() {
             app.scene.add(app.scene.lightGroup);
         }
     });
+
+    app.addEventListener("canvasSizeChanged", () => app.scene.canvasSizeChanged());
 }
 
 app.setupControls = (name: string) => {
