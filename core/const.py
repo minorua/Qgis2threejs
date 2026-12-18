@@ -101,6 +101,9 @@ class PropertyID:
     LBLH = 30
     LBLTXT = 31
 
+    MARKER_SRC = 40
+    MARKER_SIZE = 41
+
     # widget name
     PID_NAME_DICT = {
         ALT: "fieldExpressionWidget_altitude",
@@ -110,7 +113,9 @@ class PropertyID:
         C2: "comboEdit_Color2",
         OP: "comboEdit_Opacity",
         LBLH: "labelHeightWidget",
-        LBLTXT: "expression_Label"
+        LBLTXT: "expression_Label",
+        MARKER_SRC: "comboEdit_MarkerSource",
+        MARKER_SIZE: "comboEdit_MarkerSize"
     }
 
     # enum for animation
