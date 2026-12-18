@@ -12,16 +12,18 @@ from qgis.core import Qgis, QgsMapSettings
 
 from .base import DataManager
 from ...mapextent import MapExtent
+from ....utils.basic import loadBuiltinMarker
 from ....utils.file import copyFile
-from ....utils.js import image2dataUri, imageFile2dataUri
+from ....utils.js import image2dataUri, imageFile2dataUri, svg2dataUri
 from ....utils.logging import logger
-from ....utils.qgis import getLayersByLayerIds
+from ....utils.qgis import getLayersByLayerIds, resolveSymbol, svgFromMarkerSymbol
 
 
 class ImageSourceType:
     MAP_IMAGE = 1
     LAYER_IMAGE = 2
     IMAGE_FILE = 3
+    QGIS_SYMBOL = 4     # XML
 
 
 class ImageSource(NamedTuple):
@@ -32,8 +34,9 @@ class ImageSource(NamedTuple):
     extent: MapExtent | None = None
     dataExtent: MapExtent | None = None
     transparent_bg: bool = False
-    format: str = "PNG"     # "WebP" | "PNG" | "JPEG"
+    format: str = "PNG"     # "WebP" | "PNG" | "JPEG" | "SVG"
     debugText: str = ""
+    mapLayerId: str | None = None      # Required for QGIS_SYMBOL
 
 
 class ImageManager(DataManager):
@@ -51,7 +54,18 @@ class ImageManager(DataManager):
     def getIndex(self, s: ImageSource):
         return self._index(s)
 
-    def _renderImage(self, s: ImageSource):
+    def image(self, index):     # -> QImage | bytes
+        s = self._list[index]
+
+        if s.type == ImageSourceType.IMAGE_FILE:
+            return fileImage(s)
+
+        if s.type == ImageSourceType.QGIS_SYMBOL:
+            return svgFromImageSource(s)
+
+        return self._renderedImage(s)
+
+    def _renderedImage(self, s: ImageSource):
         from qgis.core import QgsMapRendererCustomPainterJob
         antialias = True
 
@@ -107,24 +121,9 @@ class ImageManager(DataManager):
 
         painter.end()
 
-        return image
+        if s.format == "JPEG":
+            return jpegCompressedImage(image)
 
-    def image(self, index):
-        s = self._list[index]
-        if s.type == ImageSourceType.IMAGE_FILE:
-            if os.path.isfile(s.src):
-                return QImage(s.src)
-            else:
-                logger.warning(f"Image file not found: {s.src}")
-        else:
-            image = self._renderImage(s)
-
-            if s.format == "JPEG":
-                return jpegCompressedImage(image)
-            return image
-
-        image = QImage(1, 1, QImage.Format.Format_RGB32)
-        image.fill(Qt.GlobalColor.lightGray)
         return image
 
     def imageFormat(self, index):
@@ -135,6 +134,9 @@ class ImageManager(DataManager):
         if not image:
             return b""
 
+        if isinstance(image, bytes):
+            return image
+
         ba = QByteArray()
         buffer = QBuffer(ba)
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -143,7 +145,13 @@ class ImageManager(DataManager):
 
     def dataUri(self, index):
         s = self._list[index]
+        if s.type == ImageSourceType.QGIS_SYMBOL:
+            return svg2dataUri(self.imageBytes(index))
+
         if s.type == ImageSourceType.IMAGE_FILE:
+            if s.src.startswith("svg:"):
+                return svg2dataUri(self.imageBytes(index))
+
             return imageFile2dataUri(s.src)
 
         image = self.image(index)
@@ -153,12 +161,40 @@ class ImageManager(DataManager):
 
     def write(self, index, path):
         s = self._list[index]
+        if s.type == ImageSourceType.QGIS_SYMBOL:
+            writeBytes(path, self.imageBytes(index))
+            return
+
         if s.type == ImageSourceType.IMAGE_FILE:
+            if s.src.startswith("svg:"):
+                writeBytes(path, self.imageBytes(index))
+                return
+
             if os.path.isfile(s.src):
                 copyFile(s.src, path, overwrite=True)
                 return
 
         self.image(index).save(path)
+
+
+def writeBytes(path, data):
+    with open(path, "wb") as f:
+        f.write(data)
+
+
+def fileImage(s: ImageSource):
+    if s.src.startswith("svg:"):
+        return loadBuiltinMarker(s.src[4:])
+
+    if not os.path.isfile(s.src):
+        logger.warning(f"Image file not found: {s.src}")
+        return missingImage()
+
+    if s.format == "SVG":
+        with open(s.src, "rb") as f:
+            return f.read()
+
+    return QImage(s.src)
 
 
 def jpegCompressedImage(image):
@@ -169,3 +205,22 @@ def jpegCompressedImage(image):
     image.save(buffer, "JPEG")
 
     return QImage.fromData(ba, "JPEG")
+
+
+def missingImage():
+    image = QImage(1, 1, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.lightGray)
+    return image
+
+
+def symbolFromImageSource(img_src):
+    xml = img_src.src[4:] if img_src.src.startswith("qgs:") else img_src.src
+    return resolveSymbol(xml, img_src.mapLayerId)
+
+
+def svgFromImageSource(img_src):
+    symbol = symbolFromImageSource(img_src)
+    if symbol:
+        return svgFromMarkerSymbol(symbol)
+
+    return b""

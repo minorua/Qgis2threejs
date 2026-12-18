@@ -4,6 +4,7 @@
 
 import os
 import configparser
+import json
 
 from PyQt6.QtCore import QDir, QUuid
 
@@ -27,6 +28,21 @@ def temporaryOutputDir(*subdirs):
 
 def pluginIconPath():
     return pluginDir("web", "Qgis2threejs.png")
+
+
+def builtinMarkerMetadata():
+    with open(pluginDir("svg", "markers", "index.json"), "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def builtinMarkerPath(filename):
+    return pluginDir("svg", "markers", filename)
+
+
+def loadBuiltinMarker(filename):
+    filepath = builtinMarkerPath(filename)
+    with open(filepath, "rb") as f:
+        return f.read().replace(b"#f66", b"#000000aa")
 
 
 ### conversion ###
