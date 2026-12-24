@@ -205,6 +205,8 @@ app.setupControls = (name: string) => {
     else {
         return;
     }
+    app.controls.zoomSpeed = 4;
+    app.controls.zoomToCursor = true;
     app.controls.listenToKeyEvents(window);
     app.controls.addEventListener("change", () => {
         app.render();
