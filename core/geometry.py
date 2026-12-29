@@ -268,12 +268,9 @@ class PolygonGeometry(VectorGeometry):
                     if centroidPerPolygon:
                         geom.centroids.append(transform_func(pt.x(), pt.y(), centroidHeight))
 
-                if useCentroidHeight:
-                    z_func = (lambda x, y: centroidHeight)
-
             bnds = []
             for i, bnd in enumerate(polygon):
-                pts = [transform_func(pt.x(), pt.y(), z_func(pt.x(), pt.y())) for pt in bnd]
+                pts = [transform_func(pt.x(), pt.y(), centroidHeight if useCentroidHeight else z_func(pt.x(), pt.y())) for pt in bnd ]
                 if GeometryUtils.isClockwise(pts) ^ i == 0:
                     pts.reverse()    # outer boundary to clockwise and inner boundaries to counter-clockwise
                 bnds.append(pts)
