@@ -163,6 +163,7 @@ function setupScene() {
     app.scene.addEventListener("renderRequest", (event) => app.render());
 
     app.scene.addEventListener("cameraUpdateRequest", (event) => {
+        cancelPointZoom();
         app.camera.position.copy(event.pos);
         app.camera.lookAt(event.focal);
 
@@ -208,7 +209,9 @@ app.setupControls = (name: string) => {
     app.controls.zoomSpeed = 4;
     app.controls.zoomToCursor = true;
     app.controls.listenToKeyEvents(window);
+    app.controls.addEventListener("start", cancelPointZoom);
     app.controls.addEventListener("change", () => {
+        cancelPointZoom();
         app.render();
     });
     app.controls.update();
@@ -730,6 +733,7 @@ app.start = () => {
 };
 
 app.pause = () => {
+    cancelPointZoom();
     app.animation.isActive = false;
     if (app.controls) app.controls.enabled = false;
 };
@@ -862,6 +866,15 @@ app.intersectObjects = (offsetX, offsetY) => {
     return ray.intersectObjects(app.scene.visibleObjects(app.labelVisible));
 };
 
+let pointZoomFrame: number | null = null;
+
+function cancelPointZoom() {
+    if (pointZoomFrame !== null) {
+        cancelAnimationFrame(pointZoomFrame);
+        pointZoomFrame = null;
+    }
+}
+
 app.cameraAction = {
 
     move: function (x, y, z) {
@@ -887,14 +900,35 @@ app.cameraAction = {
         app.cleanView();
     },
 
-    zoomToPoint: function (point) {
-        const dist = app.camera.position.distanceTo(point) / 2;
-        const dir = new THREE.Vector3().subVectors(app.camera.position, point).normalize();
+    zoomToPoint: function (point: THREE.Vector3) {
+        cancelPointZoom();
+        const { camera, controls } = app;
+        const start = camera.position.clone();
+        const end = start.clone().lerp(point, 0.5);
+        const canAnimate = () => controls.enabled && !app.animation.isActive && !app.viewHelper?.animating;
 
-        app.camera.position.copy(dir).multiplyScalar(dist).add(point);
-        app.camera.lookAt(point);
-        if (app.controls.target !== undefined) app.controls.target.copy(point);
-        app.updateControlsAndRender();
+        if (!controls.target || !canAnimate() || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+            camera.position.copy(end);
+            camera.lookAt(point);
+            controls.target?.copy(point);
+            app.updateControlsAndRender();
+        }
+        else {
+            const target = controls.target.clone();
+            const startTime = performance.now();
+            const step = (now: number) => {
+                // Only external control changes should cancel a pending frame.
+                pointZoomFrame = null;
+                if (camera !== app.camera || controls !== app.controls || !canAnimate()) return;
+
+                const t = THREE.MathUtils.smoothstep(now, startTime, startTime + 350);
+                camera.position.lerpVectors(start, end, t);
+                controls.target.lerpVectors(target, point, t);
+                app.updateControlsAndRender();
+                if (t < 1) pointZoomFrame = requestAnimationFrame(step);
+            };
+            pointZoomFrame = requestAnimationFrame(step);
+        }
         app.cleanView();
     },
 
