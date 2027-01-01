@@ -483,6 +483,46 @@ function createBlock(layer: DEMLayer) {
 */
 export class GridGeometry extends THREE.BufferGeometry {
 
+	private surfaceFaces = 0;
+
+	// The grid emits faces row by row, west to east. For both (a,b,d)
+	// and (b,c,d), the first vertex is on the left, the second on the
+	// bottom, and the third at the top right. Search that existing index
+	// so missing vertices don't require a second copy of the DEM.
+	heightAt(x: number, y: number) {
+		const { min, max } = this.boundingBox;
+		if (x < min.x || x > max.x || y < min.y || y > max.y) return;
+
+		const p = this.getAttribute("position");
+		const idx = this.index.array;
+		const lowerBound = (lo: number, hi: number, before: (i: number) => boolean) => {
+			while (lo < hi) {
+				const mid = (lo + hi) >> 1;
+				if (before(3 * mid)) lo = mid + 1;
+				else hi = mid;
+			}
+			return lo;
+		};
+
+		const ray = new THREE.Ray(new THREE.Vector3(x, y, max.z + 1), new THREE.Vector3(0, 0, -1));
+		const face = new THREE.Triangle();
+		const hit = new THREE.Vector3();
+
+		// Check both neighbours at a shared edge. One may be a hole.
+		let row = lowerBound(0, this.surfaceFaces, i => p.getY(idx[i + 1]) > y);
+		while (row < this.surfaceFaces) {
+			const top = p.getY(idx[row * 3 + 2]);
+			if (top < y) break;
+			const end = lowerBound(row, this.surfaceFaces, i => p.getY(idx[i + 2]) === top);
+			const start = lowerBound(row, end, i => p.getX(idx[i + 2]) < x);
+			for (let i = start * 3; i < end * 3 && p.getX(idx[i]) <= x; i += 3) {
+				face.setFromAttributeAndIndices(p, idx[i], idx[i + 1], idx[i + 2]);
+				if (ray.intersectTriangle(face.a, face.b, face.c, false, hit)) return hit.z;
+			}
+			row = end;
+		}
+	}
+
 	/**
 	 * @param data
 	 * @param skirtDepth - Depth of the skirt. 0 disables the skirt, a positive value specifies the skirt depth,
@@ -579,6 +619,7 @@ export class GridGeometry extends THREE.BufferGeometry {
 		this.computeBoundingSphere();
 		this.computeBoundingBox();
 
+		this.surfaceFaces = indices.length / 3;  // Exclude vertical skirts.
 		if (!skirtDepth) return;
 
 		if (skirtDepth == -1) {

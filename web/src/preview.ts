@@ -533,6 +533,7 @@ export function cameraState(flat: boolean | number) {
 }
 
 function setCameraState(s: CameraState) {
+	app.cameraAction.stopTour();
 	if ("pos" in s) {
 		app.camera.position.copy(app.scene.toWorldCoordinates(s.pos));
 		app.controls.target.copy(app.scene.toWorldCoordinates(s.lookAt));

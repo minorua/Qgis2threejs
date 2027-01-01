@@ -3,6 +3,7 @@
 
 import { app, conf, gui } from "./core.js";
 import { convertToDMS, E } from "./utils.js";
+import { linePath } from "./linetour.js";
 
 const VIS = "visible";
 
@@ -41,6 +42,46 @@ function createCheckbox(parent, label, checked = true) {
     return input;
 }
 
+
+let selectedPath: ReturnType<typeof linePath>;
+
+function initLineTour() {
+    const query = E("queryresult");
+    if (!query || E("linetour")) return;
+
+    const bar = CE("div", query);
+    bar.id = "linetour";
+    bar.hidden = true;
+    const button = CE("button", bar, "Fly along line");
+    button.type = "button";
+    button.className = "action-btn";
+    const speed = CE("select", CE("label", bar, " Speed "));
+    for (const n of [0.5, 1, 2, 4]) {
+        CE("option", speed, n + "×").value = n;
+    }
+    speed.value = "1";
+    bar.onkeydown = e => {
+        // Keep menu navigation and button activation local, but allow camera shortcuts.
+        if (e.key === "Enter" || (e.target === speed && e.key !== "Escape")) e.stopPropagation();
+    };
+
+    button.onclick = () => {
+        if (bar.parentNode !== query) return app.cameraAction.stopTour();
+        const end = () => {
+            button.textContent = "Fly along line";
+            bar.hidden = true;
+            query.appendChild(bar);
+        };
+        if (app.cameraAction.tour(selectedPath, () => Number(speed.value), end)) {
+            button.textContent = "Stop tour";
+            document.body.appendChild(bar);
+            button.focus();
+        }
+        else {
+            gui.popup.show("Stop the current animation and select a visible line to start a tour.");
+        }
+    };
+}
 
 gui.init = () => {
     // tool buttons
@@ -99,6 +140,7 @@ gui.init = () => {
     ON_CLICK("zoomtopoint", () => app.cameraAction.zoom());
     ON_CLICK("orbitbtn", () => app.cameraAction.orbit());
     ON_CLICK("measurebtn", () => app.measure.start());
+    initLineTour();
 
     // narrative box
     ON_CLICK("nextbtn", () => app.animation.keyframes.resume());
@@ -173,6 +215,7 @@ gui.popup = {
     },
 
     hide: function () {
+        selectedPath = undefined;
         E("popup").classList.remove(VIS);
         if (this.timerId !== null) clearTimeout(this.timerId);
         this.timerId = null;
@@ -235,6 +278,11 @@ gui.showQueryResult = (point, layer, obj, show_coords) => {
         else {
             e.classList.add("hidden");
         }
+    }
+    const tour = E("linetour");
+    if (tour) {
+        selectedPath = linePath(layer, obj);
+        tour.hidden = !app.cameraAction.canTour(selectedPath);
     }
     gui.popup.show("queryresult");
 };
