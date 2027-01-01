@@ -263,6 +263,23 @@ body {
   background-color: #eee;
 }
 
+#linetour {
+  margin-top: 5px;
+  font-size: small;
+}
+
+body > #linetour {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px;
+  white-space: nowrap;
+  background: white;
+  box-shadow: 1px 2px 6px rgba(0,0,0,0.2);
+  z-index: 1000;
+}
+
 /* help */
 #help {
   font-size: small;

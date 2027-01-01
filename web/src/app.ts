@@ -5,6 +5,7 @@ import { THREE } from "./three.js";
 
 import { app, conf, deg2rad, gui, modules, LayerType } from "./core.js";
 import { Scene } from "./scene.js";
+import { linePath, tourCamera } from "./linetour.js";
 import { E, decompress, transformObjectValues } from "./utils.js";
 
 import type { AppData, ModelObject, Q3DEventListener } from "./types.js";
@@ -163,7 +164,7 @@ function setupScene() {
     app.scene.addEventListener("renderRequest", (event) => app.render());
 
     app.scene.addEventListener("cameraUpdateRequest", (event) => {
-        cancelPointZoom();
+        cancelCameraMotion();
         app.camera.position.copy(event.pos);
         app.camera.lookAt(event.focal);
 
@@ -209,9 +210,9 @@ app.setupControls = (name: string) => {
     app.controls.zoomSpeed = 4;
     app.controls.zoomToCursor = true;
     app.controls.listenToKeyEvents(window);
-    app.controls.addEventListener("start", cancelPointZoom);
+    app.controls.addEventListener("start", cancelCameraMotion);
     app.controls.addEventListener("change", () => {
-        cancelPointZoom();
+        cancelCameraMotion();
         app.render();
     });
     app.controls.update();
@@ -270,6 +271,9 @@ function setupEventListeners() {
 
     window.addEventListener("keydown", app.eventListener.keydown);
     window.addEventListener("resize", app.eventListener.resize);
+    document.addEventListener("visibilitychange", () => {
+        if (document.hidden && tourEnded) cancelCameraMotion();
+    });
 
     app.renderer.domElement.addEventListener("mousedown", app.eventListener.mousedown);
     app.renderer.domElement.addEventListener("mouseup", app.eventListener.mouseup);
@@ -477,7 +481,8 @@ app.eventListener = {
                 app.animation.keyframes.resume();
                 return;
             case "escape":
-                if (gui.popup.isVisible()) {
+                if (tourEnded) cancelCameraMotion();
+                else if (gui.popup.isVisible()) {
                     app.cleanView();
                 }
                 else if (app.controls.autoRotate) {
@@ -733,7 +738,7 @@ app.start = () => {
 };
 
 app.pause = () => {
-    cancelPointZoom();
+    cancelCameraMotion();
     app.animation.isActive = false;
     if (app.controls) app.controls.enabled = false;
 };
@@ -866,12 +871,17 @@ app.intersectObjects = (offsetX, offsetY) => {
     return ray.intersectObjects(app.scene.visibleObjects(app.labelVisible));
 };
 
-let pointZoomFrame: number | null = null;
+let cameraFrame: number | null = null;
+let tourEnded: (() => void) | null = null;
 
-function cancelPointZoom() {
-    if (pointZoomFrame !== null) {
-        cancelAnimationFrame(pointZoomFrame);
-        pointZoomFrame = null;
+function cancelCameraMotion() {
+    if (cameraFrame !== null) {
+        cancelAnimationFrame(cameraFrame);
+        cameraFrame = null;
+    }
+    if (tourEnded) {
+        tourEnded();
+        tourEnded = null;
     }
 }
 
@@ -901,7 +911,7 @@ app.cameraAction = {
     },
 
     zoomToPoint: function (point: THREE.Vector3) {
-        cancelPointZoom();
+        cancelCameraMotion();
         const { camera, controls } = app;
         const start = camera.position.clone();
         const end = start.clone().lerp(point, 0.5);
@@ -918,18 +928,55 @@ app.cameraAction = {
             const startTime = performance.now();
             const step = (now: number) => {
                 // Only external control changes should cancel a pending frame.
-                pointZoomFrame = null;
+                cameraFrame = null;
                 if (camera !== app.camera || controls !== app.controls || !canAnimate()) return;
 
                 const t = THREE.MathUtils.smoothstep(now, startTime, startTime + 350);
                 camera.position.lerpVectors(start, end, t);
                 controls.target.lerpVectors(target, point, t);
                 app.updateControlsAndRender();
-                if (t < 1) pointZoomFrame = requestAnimationFrame(step);
+                if (t < 1) cameraFrame = requestAnimationFrame(step);
             };
-            pointZoomFrame = requestAnimationFrame(step);
+            cameraFrame = requestAnimationFrame(step);
         }
         app.cleanView();
+    },
+
+    canTour: function (path: ReturnType<typeof linePath>) {
+        return path && app.controls?.enabled && app.controls.target && !app.viewHelper?.animating &&
+            !app.animation.isActive && !app.animation.keyframes.isPaused && !app.measure.isActive &&
+            path.layer.visible && path.object.parent === path.layer.objectGroup &&
+            app.scene.mapLayers[path.layer.id] === path.layer;
+    },
+
+    tour: function (path: ReturnType<typeof linePath>, speed: () => number, onEnd: () => void) {
+        if (!app.cameraAction.canTour(path)) return false;
+        const { scene, camera, controls } = app;
+
+        cancelCameraMotion();
+        clearTimeout(app._clickTimer);
+        app.cleanView();
+        const updateCamera = tourCamera(path);
+        tourEnded = onEnd;
+        let last: number, fraction = 0;
+        const step = (now: number) => {
+            if (camera !== app.camera || controls !== app.controls || scene !== app.scene || !app.cameraAction.canTour(path)) {
+                return cancelCameraMotion();
+            }
+            // At 1x, cover the selected part in 20 seconds.
+            fraction = Math.min(1, fraction + (now - (last ?? now)) * speed() / 20000);
+            last = now;
+            updateCamera(fraction);
+            app.render(true);
+            if (fraction === 1) cancelCameraMotion();
+            else if (tourEnded) cameraFrame = requestAnimationFrame(step);
+        };
+        cameraFrame = requestAnimationFrame(step);
+        return true;
+    },
+
+    stopTour: function () {
+        if (tourEnded) cancelCameraMotion();
     },
 
     zoomToLayer: function (layer) {
