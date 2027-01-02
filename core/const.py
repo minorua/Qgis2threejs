@@ -150,6 +150,7 @@ class ATConst:
     ITEM_TRK_OPACITY = 65
     ITEM_TRK_TEXTURE = 66
     ITEM_TRK_GROWING_LINE = 67
+    ITEM_TRK_FLYTHROUGH = 68
 
     # ITEM TYPE (MEMBER OF TRACK. KEYFRAME OR EFFECT)
     ITEM_MBR = 128
@@ -173,6 +174,7 @@ class ATConst:
 
     # CAMERA KEYFRAME
     DATA_CAMERA = Qt.ItemDataRole.UserRole
+    DATA_FLYTHROUGH = Qt.ItemDataRole.UserRole
 
     # OPACITY KEYFRAME
     DATA_OPACITY = Qt.ItemDataRole.UserRole
@@ -193,7 +195,7 @@ class ATConst:
 
     @classmethod
     def defaultName(cls, typ):
-        name = ["Camera", "Opacity", "Texture", "Growing line"]
+        name = ["Camera", "Opacity", "Texture", "Growing line", "Fly-through"]
         if typ & cls.ITEM_TRK:
             return "Track" if typ == cls.ITEM_TRK_CAMERA else "{} track".format(name[typ - cls.ITEM_TRK])
 

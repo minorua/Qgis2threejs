@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { THREE } from "./three.js";
-import { app, conf, tweens, TweenType } from "./core.js";
+import { app, conf, deg2rad, tweens, TweenType } from "./core.js";
 import { E } from "./utils.js";
 
 import type { Keyframe, Tween, TweenDEM, TweenLine } from "./types.js";
@@ -79,11 +79,12 @@ app.animation = {
 
 				tween.init(track, layer);
 
-				const keyframes = track.keyframes;
+				let keyframes = track.keyframes;
 
 				const showNBox = (idx) => {
 					// narrative box
-					const n = keyframes[idx].narration;
+					const kf = keyframes[idx];
+					const n = (kf) ? kf.narration : null;
 					if (n && narBox) {
 						if (currentNarElem) {
 							currentNarElem.classList.remove("visible");
@@ -127,14 +128,14 @@ app.animation = {
 				};
 
 				const onComplete = (obj) => {
-					if (!keyframes[track.currentIndex].easing) {
+					if (keyframes.length === 0 || !keyframes[track.currentIndex].easing) {
 						track.onUpdate(obj, 1);
 					}
 
 					if (track.onComplete) track.onComplete(obj);
 
 					const index = ++track.currentIndex;
-					if (index == keyframes.length - 1) {
+					if (keyframes.length === 0 || index == keyframes.length - 1) {
 						track.completed = true;
 
 						let completed = true;
@@ -445,7 +446,154 @@ const lineGrowing: TweenLine = {
 
 };
 
+
+const flyThrough: TweenLine = {
+
+	type: TweenType.FlyThrough,
+
+	init: function (track, layer) {
+		/*
+		track
+		- lines
+		- data
+		  - layerId
+		  - tilt
+		  - range
+		  - speed
+		*/
+		// for PROTOTYPING
+		let isAltPressed = false;
+		let isShiftPressed = false;
+		console.log("Keyboard event listeners added.");
+		window.addEventListener("keydown", (e) => {
+			if (e.key === "Alt") isAltPressed = true;
+			if (e.key === "Shift") isShiftPressed = true;
+		});
+		window.addEventListener("keyup", (e) => {
+			if (e.key === "Alt") isAltPressed = false;
+			if (e.key === "Shift") isShiftPressed = false;
+		});
+
+		const coords = track.lines[0];
+
+		const points = [];
+		for (let i = 0; i < coords.length; i += 3) {
+			points.push(new THREE.Vector3(coords[i], coords[i + 1], coords[i + 2]));
+		}
+
+		const path = new LinePath(points);
+
+		const cameraPos = new THREE.Vector3();
+		const cameraTilt = track.data.tilt * deg2rad;
+		const cameraRange = track.data.range;
+
+		track.keyframes = [{
+			delay: 0,
+			duration: path.length / track.data.speed * 1000,		// m/s
+			easing: 1	// linear
+		}, {
+			delay: 0,
+			duration: 0
+		}];
+
+		track.prop_list = [{ p: 0 }, { p: 1 }];
+
+		const sphere = new THREE.SphereGeometry(1);
+
+		const meshTarget = new THREE.Mesh(
+			sphere,
+			new THREE.MeshLambertMaterial({color: 0xffcc00})
+		);
+		meshTarget.scale.setScalar(50);
+		app.scene.add(meshTarget);
+
+		const meshRange = new THREE.Mesh(
+			sphere,
+			new THREE.MeshLambertMaterial({color: 0xffcc00, opacity: 0.5, transparent: true})
+		);
+		meshRange.scale.setScalar(cameraRange);
+		app.scene.add(meshRange);
+
+		const meshCamera = new THREE.Mesh(
+			sphere,
+			new THREE.MeshLambertMaterial({color: 0x6666ff})
+		);
+		meshCamera.scale.setScalar(30);
+		app.scene.add(meshCamera);
+
+		const target = new THREE.Vector3();
+		const ahead = new THREE.Vector3();
+		const behind = new THREE.Vector3();
+		const dir = new THREE.Vector3();
+		const sinTilt = Math.sin(cameraTilt);
+		const cosTilt = Math.cos(cameraTilt)
+
+		const ahead2 = new THREE.Vector3();
+		const behind2 = new THREE.Vector3();
+
+		track.onUpdate = (obj, elapsed) => {
+			const s = obj.p * path.length;
+			path.getPointAt(s, target);
+			meshTarget.position.copy(target);
+			meshRange.position.copy(target);
+
+			path.getPointAt(Math.min(s + cameraRange, path.length), ahead);
+			path.getPointAt(Math.max(s - cameraRange, 0), behind);
+
+			dir.copy(ahead).sub(behind);
+			dir.z = 0; dir.normalize();
+
+			if (isShiftPressed) {	// target smoothing
+				path.getPointAt(Math.min(s + cameraRange / 10, path.length), ahead2);
+				path.getPointAt(Math.max(s - cameraRange / 10, 0), behind2);
+				target.copy(ahead2).add(behind2).multiplyScalar(0.5);
+			}
+
+			meshCamera.position.copy(target).addScaledVector(dir, -cameraRange * sinTilt);
+			meshCamera.position.z += cameraRange * cosTilt;
+
+			if (isAltPressed) {
+				app.camera.position.copy(meshCamera.position);
+				app.camera.lookAt(target);
+			}
+		};
+
+	}
+
+};
+
+
+class LinePath {
+  // points: THREE.Vector3[]
+  constructor(points) {
+    this.points = points;
+    this.cum = [0];
+    for (let i = 1; i < points.length; i++) {
+      this.cum.push(this.cum[i - 1] + points[i].distanceTo(points[i - 1]));
+    }
+    this.length = this.cum[this.cum.length - 1];
+  }
+
+  // s: 始点からの道のり（範囲外はクランプ）
+  getPointAt(s, target = new THREE.Vector3()) {
+    s = Math.max(0, Math.min(this.length, s));
+
+    // 二分探索: cum[i] <= s < cum[i+1] となる i
+    let lo = 0, hi = this.cum.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (this.cum[mid] <= s) lo = mid; else hi = mid;
+    }
+
+    const segLen = this.cum[hi] - this.cum[lo];
+    const t = segLen > 0 ? (s - this.cum[lo]) / segLen : 0;
+    return target.lerpVectors(this.points[lo], this.points[hi], t);
+  }
+}
+
+
 tweens.cameraMotion = cameraMotion;
 tweens.opacity = opacity;
 tweens.texture = texture;
 tweens.lineGrowing = lineGrowing;
+tweens.flyThrough = flyThrough;

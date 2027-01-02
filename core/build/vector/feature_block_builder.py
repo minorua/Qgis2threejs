@@ -45,7 +45,7 @@ class FeatureBlockBuilder:
         self.blockIndex = index
 
     def setFeatures(self, features):
-        self.features = features
+        self.features = features    # list of Feature objects
 
     def build(self):
         """

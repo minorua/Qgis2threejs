@@ -102,7 +102,8 @@ export const TweenType = {
 	CameraMotion: 64,
 	Opacity: 65,
 	Texture: 66,
-	GrowingLine: 67
+	GrowingLine: 67,
+	FlyThrough: 68
 
 };
 

@@ -5,9 +5,9 @@
 
 from qgis.PyQt.QtCore import Qt, QSize, QUrl
 from qgis.PyQt.QtGui import QCursor, QIcon
-from qgis.PyQt.QtWidgets import (QAbstractItemView, QAction, QButtonGroup, QDialog, QInputDialog, QMenu,
+from qgis.PyQt.QtWidgets import (QAbstractItemView, QAction, QButtonGroup, QDialog, QDialogButtonBox, QInputDialog, QMenu,
                                  QMessageBox, QTreeWidget, QTreeWidgetItem, QWidget)
-from qgis.core import QgsApplication, QgsFieldProxyModel
+from qgis.core import Qgis, QgsApplication, QgsFieldProxyModel, QgsProject
 
 from .ui.animationpanel import Ui_AnimationPanel
 from .ui.keyframedialog import Ui_KeyframeDialog
@@ -15,6 +15,7 @@ from .webview.const import WebViewType
 from ..conf import DEF_SETS, PLUGIN_NAME
 from ..core.const import DEMMtlType, LayerType, ATConst
 from ..core.exportsettings import BuildDEMOptions, Layer
+from ..core.build.animation.builder import buildFlyThroughData
 from ..utils.basic import createUid, parseInt, pluginDir
 from ..utils.gui import openHelp, selectImageFile
 from ..utils.logging import logger
@@ -100,17 +101,20 @@ class AnimationPanel(QWidget):
         dataList = []
         if items is None:
             for track in settings.enabledValidTracks(warning_log=warning_log):
-                layerId = track.get("layerId")
-                if layerId is None:
-                    dataList.append(track)
+                typ = track.get("type")
+                if typ == ATConst.ITEM_TRK_FLYTHROUGH:
+                    dataList.append(buildFlyThroughData(settings, track))
                 else:
-                    layer = settings.getLayerByJSLayerId(layerId)
-                    if layer:
-                        t = track.get("type")
-                        if t in (ATConst.ITEM_TRK_TEXTURE, ATConst.ITEM_TRK_GROWING_LINE):
-                            self._updateLayer(layer, t)
-
+                    layerId = track.get("layerId")
+                    if layerId is None:
                         dataList.append(track)
+                    else:
+                        layer = settings.getLayerByJSLayerId(layerId)
+                        if layer:
+                            if typ in (ATConst.ITEM_TRK_TEXTURE, ATConst.ITEM_TRK_GROWING_LINE):
+                                self._updateLayer(layer, typ)
+
+                            dataList.append(track)
         else:
             for item in items:
                 t = item.type()
@@ -243,7 +247,7 @@ class AnimationTreeWidget(QTreeWidget):
         self.itemDoubleClicked.connect(self.onItemDoubleClicked)
 
         # context menu
-        self.actionAdd = QAction("Add", self)           # NOTE: may be hidden
+        self.actionAdd = QAction("Add", self)
         self.actionAdd.triggered.connect(self.addNewItem)
 
         self.actionRemove = QAction("Remove...", self)
@@ -263,6 +267,12 @@ class AnimationTreeWidget(QTreeWidget):
 
         self.actionUpdateView = QAction("Set current view to this keyframe...", self)
         self.actionUpdateView.triggered.connect(self.panel.updateKeyframeView)
+
+        self.actionCameraItem = QAction("Camera keyframe", self)
+        self.actionCameraItem.triggered.connect(self.addCameraItem)
+
+        self.actionFlyThrough = QAction("Fly-through...", self)
+        self.actionFlyThrough.triggered.connect(self.addFlyThrough)
 
         self.actionOpacity = QAction("Change opacity...", self)
         self.actionOpacity.triggered.connect(self.addOpacityItem)
@@ -293,6 +303,12 @@ class AnimationTreeWidget(QTreeWidget):
         self.ctxMenuKeyframe.addAction(self.actionUpdateView)
         self.ctxMenuKeyframe.addSeparator()
         self.ctxMenuKeyframe.addAction(self.actionRemove)
+
+        self.ctxMenuCameraAdd = QMenu(self)
+        self.ctxMenuCameraAdd.addActions([self.actionCameraItem, self.actionFlyThrough])
+
+        self.ctxMenuCamera = QMenu(self)
+        self.ctxMenuCamera.addMenu("Add").addActions(self.ctxMenuCameraAdd.actions())
 
         self.ctxMenuLayerAdd = QMenu(self)
         self.ctxMenuLayerAdd.addActions([self.actionOpacity, self.actionTexture, self.actionGrowLine])
@@ -391,10 +407,7 @@ class AnimationTreeWidget(QTreeWidget):
         parent = None
         if typ & ATConst.ITEM_TOPLEVEL:
             if typ == ATConst.ITEM_TL_CAMERA:
-                parent = self.addTrackItem(item, ATConst.ITEM_TRK_CAMERA)
-                child = self.addKeyframeItem(parent)
-                self.setCurrentItem(child)
-                self.wnd.ui.statusbar.showMessage("A new track and a keyframe have been added.", 5000)
+                self.ctxMenuCameraAdd.popup(QCursor.pos())
             else:
                 layer = self.getLayerFromLayerItem(item)
                 self.actionTexture.setVisible(layer.type == LayerType.DEM)
@@ -419,6 +432,9 @@ class AnimationTreeWidget(QTreeWidget):
                     self.addGrowLineItem()
                 else:
                     QMessageBox.warning(self, PLUGIN_NAME, "This track can't have more than one item.")
+
+            case ATConst.ITEM_TRK_FLYTHROUGH:
+                self.addFlyThrough()
 
     def removeSelectedItems(self):
         items = self.selectedItems() or [self.currentItem()]
@@ -449,18 +465,19 @@ class AnimationTreeWidget(QTreeWidget):
             if name not in names:
                 return name
 
-    def addTrackItem(self, parent, typ, name=None, enabled=True):
-
+    def addTrackItem(self, parent, typ, name=None, enabled=True, droppable=True):
         name = name or self.uniqueChildName(parent, ATConst.defaultName(typ))
 
         item = QTreeWidgetItem(typ)
         item.setText(0, name)
-        item.setFlags(Qt.ItemFlag.ItemIsDropEnabled | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable
+        if droppable:
+            flags |= Qt.ItemFlag.ItemIsDropEnabled
+        item.setFlags(flags)
         item.setCheckState(0, Qt.CheckState.Checked if enabled else Qt.CheckState.Unchecked)
-
         parent.addChild(item)
-        item.setExpanded(True)
 
+        item.setExpanded(True)
         return item
 
     def addKeyframeItem(self, parent=None, keyframe=None):
@@ -578,14 +595,18 @@ class AnimationTreeWidget(QTreeWidget):
         else:
             return {}
 
-        items = [track.child(i) for i in range(track.childCount())]
-
         d = {
             "type": track.type(),
             "name": track.text(0),
             "enabled": bool(track.checkState(0) == Qt.CheckState.Checked),
-            "keyframes": [self.keyframe(item) for item in items]
         }
+
+        if typ == ATConst.ITEM_TRK_FLYTHROUGH:
+            d["data"] = track.data(0, ATConst.DATA_FLYTHROUGH)
+            return d
+
+        kf_items = [track.child(i) for i in range(track.childCount())]
+        d["keyframes"] = [self.keyframe(item) for item in kf_items]
 
         if track.parent().type() == ATConst.ITEM_TL_LAYER:
             layer = self.settings.getLayer(track.parent().data(0, ATConst.DATA_LAYER_ID))
@@ -673,6 +694,9 @@ class AnimationTreeWidget(QTreeWidget):
             return d
 
         elif typ & ATConst.ITEM_TRK:        # NOTE: exclude_narration is ignored
+            if typ == ATConst.ITEM_TRK_FLYTHROUGH:
+                return buildFlyThroughData(self.settings, self.trackData(item))
+
             return self.trackData(item)
 
     def setData(self, data):
@@ -687,9 +711,14 @@ class AnimationTreeWidget(QTreeWidget):
 
         camera = data.get("camera", {})
         for s in camera.get("tracks", camera.get("groups", [])):        # renamed since v2.9
-            parent = self.addTrackItem(item, ATConst.ITEM_TRK_CAMERA, s.get("name"), s.get("enabled", True))
-            for k in s.get("keyframes", []):
-                self.addKeyframeItem(parent, k)
+            typ = s.get("type")
+            if typ == ATConst.ITEM_TRK_FLYTHROUGH:
+                track = self.addTrackItem(item, ATConst.ITEM_TRK_FLYTHROUGH, s.get("name"), s.get("enabled", True))
+                track.setData(0, ATConst.DATA_FLYTHROUGH, s.get("data", {}))
+            else:
+                parent = self.addTrackItem(item, ATConst.ITEM_TRK_CAMERA, s.get("name"), s.get("enabled", True))
+                for k in s.get("keyframes", []):
+                    self.addKeyframeItem(parent, k)
 
         # layers
         dp = data.get("layers", {})
@@ -716,9 +745,10 @@ class AnimationTreeWidget(QTreeWidget):
         m = None
         typ = item.type()
         if typ & ATConst.ITEM_TOPLEVEL:
-            if typ == ATConst.ITEM_TL_LAYER:
+            if typ == ATConst.ITEM_TL_CAMERA:
+                m = self.ctxMenuCamera
+            elif typ == ATConst.ITEM_TL_LAYER:
                 m = self.ctxMenuLayer
-
                 layer = self.getLayerFromLayerItem(item)
                 self.actionTexture.setVisible(layer.type == LayerType.DEM)
                 self.actionGrowLine.setVisible(layer.type == LayerType.LINESTRING)
@@ -780,7 +810,9 @@ class AnimationTreeWidget(QTreeWidget):
             if t & ATConst.ITEM_MBR:
                 self.showDialog(item)
             elif t & ATConst.ITEM_TRK:
-                if item.childCount() > 0:
+                if t == ATConst.ITEM_TRK_FLYTHROUGH:
+                    self.showDialog(item)
+                elif item.childCount() > 0:
                     self.showDialog(item.child(0))
 
     def renameTrack(self, item=None):
@@ -789,6 +821,26 @@ class AnimationTreeWidget(QTreeWidget):
             name, ok = QInputDialog.getText(self, "Rename track", "Track name", text=item.text(0))
             if ok:
                 item.setText(0, name)
+
+    def addCameraItem(self):
+        item = self.currentItem()
+        if not item:
+            return
+
+        parent = self.addTrackItem(item, ATConst.ITEM_TRK_CAMERA)
+        child = self.addKeyframeItem(parent)
+        self.setCurrentItem(child)
+        self.wnd.ui.statusbar.showMessage("A new keyframe has been added.", 5000)
+
+    def addFlyThrough(self):
+        parent = self.currentItem()
+        if not parent:
+            return
+
+        dlg = FlyThroughDialog(self)
+        if dlg.exec():
+            track = self.addTrackItem(parent, ATConst.ITEM_TRK_FLYTHROUGH, droppable=False)
+            track.setData(0, ATConst.DATA_FLYTHROUGH, dlg.data())
 
     def addOpacityItem(self):
         item = self.currentItem()
@@ -844,7 +896,7 @@ class AnimationTreeWidget(QTreeWidget):
 
         parent = None
         if item.type() == ATConst.ITEM_TL_LAYER:
-            parent = self.addTrackItem(item, ATConst.ITEM_TRK_GROWING_LINE)
+            parent = self.addTrackItem(item, ATConst.ITEM_TRK_GROWING_LINE, droppable=False)
 
         added = self.addKeyframeItem(parent, {
             "type": ATConst.ITEM_GROWING_LINE,
@@ -868,6 +920,12 @@ class AnimationTreeWidget(QTreeWidget):
             return
 
         if t & ATConst.ITEM_TRK:
+            if t == ATConst.ITEM_TRK_FLYTHROUGH:
+                dlg = FlyThroughDialog(self, item.data(0, ATConst.DATA_FLYTHROUGH))
+                if dlg.exec():
+                    item.setData(0, ATConst.DATA_FLYTHROUGH, dlg.data())
+                return
+
             item = item.child(0)
             if item is None:
                 isKF = (t != ATConst.ITEM_TRK_GROWING_LINE)
@@ -1331,3 +1389,47 @@ class KeyframeDialog(QDialog):
         if self.isPlayingAll:
             logger.debug("TWEENING %d ...", index)
             self.ui.slider.setValue(index)
+
+
+class FlyThroughDialog(QDialog):
+
+    def __init__(self, parent, data=None):
+        super().__init__(parent)
+
+        from .ui.flythroughdialog import Ui_FlyThroughDialog
+        self.ui = Ui_FlyThroughDialog()
+        self.ui.setupUi(self)
+        self.ui.mapLayerComboBox.setFilters(Qgis.LayerFilter.LineLayer)
+        self.ui.buttonBox.clicked.connect(self.buttonClicked)
+
+        if not data:
+            return
+
+        layerId = data.get("layerId")
+        layer = QgsProject.instance().mapLayer(layerId) if layerId else None
+        if layer:
+            self.ui.mapLayerComboBox.setLayer(layer)
+
+        self.ui.spinBoxTilt.setValue(data.get("tilt", 0))
+        self.ui.spinBoxRange.setValue(data.get("range", 10))
+        self.ui.spinBoxSpeed.setValue(data.get("speed", 10))
+
+    def data(self):
+        layer = self.ui.mapLayerComboBox.currentLayer()
+        layerId = layer.id() if layer else None
+
+        return {
+            "layerId": layerId,
+            "tilt": self.ui.spinBoxTilt.value(),
+            "range": self.ui.spinBoxRange.value(),
+            "speed": self.ui.spinBoxSpeed.value()
+        }
+
+    def buttonClicked(self, button):
+        role = self.ui.buttonBox.buttonRole(button)
+        match role:
+            case QDialogButtonBox.ButtonRole.AcceptRole | QDialogButtonBox.ButtonRole.ApplyRole:
+                pass
+
+            case QDialogButtonBox.ButtonRole.HelpRole:
+                openHelp("dlg=flythrough")

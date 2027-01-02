@@ -7,9 +7,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 import json
 import os
-import re
 
-from qgis.PyQt.QtCore import QSettings, QSize, QUrl
+from qgis.PyQt.QtCore import QSettings, QSize
 from qgis.core import QgsMapSettings, QgsPoint, QgsPointXY, QgsProject
 
 from .const import ATConst, GEOM_WIDGET_MAX_COUNT, LayerType
@@ -626,7 +625,8 @@ class ExportSettings:
                 if not track["enabled"]:
                     continue
 
-                if len(track["keyframes"]) > 1:
+                kfs = track.get("keyframes")
+                if kfs is None or len(kfs) > 1:
                     count += 1
                     yield track
                 else:
@@ -659,19 +659,20 @@ class ExportSettings:
                     warning_log(f"Layer not found: {layerId}")
                     continue
 
-                if track["type"] == ATConst.ITEM_TRK_GROWING_LINE:
+                typ = track["type"]
+                if typ == ATConst.ITEM_TRK_GROWING_LINE:
                     if layer.properties.get("comboBox_ObjectType") in ["Line", "Thick Line"]:
                         yield track
                     else:
                         warning_log(f"Layer '{layer.name}': Growing line animation is only available for 'Line' and 'Thick Line'.")
                     continue
 
-                if track["type"] == ATConst.ITEM_TRK_TEXTURE:
+                if typ == ATConst.ITEM_TRK_TEXTURE:
                     if layer.properties.get("radioButton_Pyramid"):
                         warning_log(f"Layer '{layer.name}': Texture animation is not supported in pyramid tiles mode.")
                         continue
 
-                if len(track["keyframes"]) == 1:
+                if not track.get("data") and len(track.get("keyframes", [])) == 1:
                     warn_insufficient_keyframes(track)
                     continue
 
@@ -679,59 +680,14 @@ class ExportSettings:
 
     def animationData(self, layerId=None, export=False, warning_log=None):
         d = self.data.get(ExportSettings.KEYFRAMES, {})
-        if not export:
-            if layerId:
-                return d.get("layers", {}).get(layerId, {})
-            return d
-
-        if not d.get("enabled"):
-            return {}
-
-        return {
-            "tracks": deepcopyExcept(list(self.enabledValidTracks(warning_log=warning_log)), ["name", "text"])
-        }
+        if layerId:
+            return d.get("layers", {}).get(layerId, {})
+        return d
 
     def setAnimationData(self, data):
         d = self.data.get(ExportSettings.KEYFRAMES, {})
         d.update(data)
         self.set(ExportSettings.KEYFRAMES, d)
-
-    def tracksWithExpressions(self, layerId=None):
-        for track in self.enabledValidTracks(layerId=layerId):
-            if track.get("type") == ATConst.ITEM_TRK_GROWING_LINE:
-                for k in track.get("keyframes", []):
-                    if k.get("sequential"):
-                        yield track
-                        break
-
-    def narrations(self, indent=2, indent_width=2, warning_log=None):
-        s = " " * indent_width
-        pattern = re.compile("<img.+?src=[\"|\'](.+?)[\"|\'].*?>", re.IGNORECASE)
-        img_dir = "./data/{}/img/".format(self.outputFileTitle())
-
-        d = []
-        files = set()
-        for track in self.enabledValidTracks(warning_log=warning_log):
-            for k in track.get("keyframes", []):
-                nar = k.get("narration")
-                if not nar:
-                    continue
-
-                content = nar["text"]
-                for url in pattern.findall(content):
-                    if url.startswith("file://"):
-                        u = QUrl(url)
-                        content = content.replace(url, img_dir + u.fileName())
-                        files.add(u.toLocalFile())
-
-                content = "\n".join(map(lambda r: s * (indent + 1) + r, content.split("\n")))
-                html = '{}<div id="{}" class="narcontent">\n{}\n{}</div>'.format(s * indent, nar["id"], content, s * indent)
-                d.append(html)
-
-        return {
-            "html": "\n".join(d),
-            "files": list(files)
-        }
 
     # for backward compatibility with < 2.7
     def loadEarlierFormatData(self, settings):

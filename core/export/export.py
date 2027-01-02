@@ -10,6 +10,7 @@ from qgis.core import QgsApplication
 from qgis.PyQt.QtCore import QDir, QEventLoop, QFileInfo, QObject, QSize, QTimer
 from qgis.PyQt.QtGui import QImage, QPainter
 
+from ..build.animation.builder import buildAnimationData, buildNarrations
 from ..build.builder import ThreeJSBuilder, LayerBuilderFactory
 from ..build.datamanager.image import ImageManager
 from ..build.vector.builder import VectorLayerBuilder
@@ -109,7 +110,7 @@ class ThreeJSExporter(QObject):
         # animation and narration
         if self.settings.isAnimationEnabled():
             self.progress(90, msg="Animation and Narration")
-            data["animation"] = self.settings.animationData(export=True, warning_log=self.warning_log)
+            data["animation"] = buildAnimationData(self.settings, warning_log=self.warning_log)
 
         # write scene data
         if self.settings.localMode:
@@ -129,7 +130,7 @@ class ThreeJSExporter(QObject):
         # copy image files referenced in narration
         narration_html = ""
         if self.settings.isAnimationEnabled():
-            narration = self.settings.narrations(warning_log=self.warning_log)
+            narration = buildNarrations(self.settings, warning_log=self.warning_log)
             narration_html = narration["html"]
             if narration["files"]:
                 self.progress(93, msg="Copying image files used in narrative content...")

@@ -10,7 +10,7 @@ from qgis.core import (
 
 from .feature import Feature
 from .object import ObjectType
-from ...const import LayerType, PropertyID as PID
+from ...const import ATConst, LayerType, PropertyID as PID
 from ....conf import DEF_SETS
 from ....gui.propwidget import PropertyWidget, ColorWidgetFunc, MarkerSourceWidgetFunc, OpacityWidgetFunc, ColorTextureWidgetFunc
 from ....utils.basic import parseFloat
@@ -83,13 +83,23 @@ class VectorLayer:
         # animation
         self.anim_exprs = None
         if self.type == LayerType.LINESTRING and otc in [ObjectType.Line, ObjectType.ThickLine]:
-            tracks = list(self.settings.tracksWithExpressions(layer.layerId))
+            tracks = self._tracksWithExpressions(layer.layerId)
             if tracks:
                 kf = tracks[0].get("keyframes", [{}])[0]
                 self.anim_exprs = {
                     PID.DLY: QgsExpression(str(kf.get("delay", 0))),
                     PID.DUR: QgsExpression(str(kf.get("duration", DEF_SETS.ANM_DURATION)))
                 }
+
+    def _tracksWithExpressions(self, layerId):
+        tracks = []
+        for track in self.settings.enabledValidTracks(layerId=layerId):
+            if track.get("type") == ATConst.ITEM_TRK_GROWING_LINE:
+                for k in track.get("keyframes", []):
+                    if k.get("sequential"):
+                        tracks.append(track)
+                        break
+        return tracks
 
     def features(self, request=None):
         """Yield Feature objects for export.
