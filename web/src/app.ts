@@ -73,6 +73,7 @@ app.init = (container) => {
 
     setupQueryMarker();
     app.highlightMaterial = new THREE.MeshLambertMaterial({ emissive: 0x999900, transparent: true, opacity: 0.5, side: THREE.DoubleSide });
+    app.highlightMaterialSprite = new THREE.SpriteMaterial({ color: 0x999900, transparent: true, opacity: 0.3 });
 
     gui.init();
 };
@@ -973,7 +974,6 @@ app.cleanView = () => {
 
 app.highlightFeature = (object) => {
     if (app.highlightObject) {
-        // remove highlight object from the scene
         app.scene.remove(app.highlightObject);
         app.selectedObject = null;
         app.highlightObject = null;
@@ -982,18 +982,27 @@ app.highlightFeature = (object) => {
     if (object === null) return;
 
     const layer = app.scene.mapLayers[object.userData.layerId];
-    if (!layer || !("objType" in layer.properties) || ["Marker", "Billboard"].includes(layer.properties.objType)) return;
+    if (!layer || !("objType" in layer.properties) || layer.properties.objType === "Billboard") return;
 
-    // create a highlight object (if layer type is Point, slightly bigger than the object)
-    const s = (layer.type == LayerType.Point) ? 1.01 : 1;
-
+    // create a highlight object
     const clone = object.clone();
-    clone.traverse((obj) => {
-        obj.material = app.highlightMaterial;
-    });
-    if (s != 1) clone.scale.multiplyScalar(s);
 
-    // add the highlight object to the scene
+    // if layer type is Point, slightly bigger than the object
+    if (layer.type === LayerType.Point) {
+        const s = (layer.properties.objType === "Marker") ? 1.08 : 1.01;
+        clone.scale.multiplyScalar(s);
+    }
+
+    clone.traverse((obj) => {
+        if (obj.isSprite) {
+            obj.renderOrder = -1;
+            obj.material = app.highlightMaterialSprite;
+            obj.material.sizeAttenuation = object.material.sizeAttenuation;
+        }
+        else {
+            obj.material = app.highlightMaterial;
+        }
+    });
     app.scene.add(clone);
 
     app.selectedObject = object;
