@@ -1040,15 +1040,20 @@ app.canvasClicked = (e) => {
         app.selectedLayer = layer;
         app.queryTargetPosition.copy(obj.point);
 
-        // query marker
-        app.queryMarker.position.copy(obj.point);
-        app.scene.add(app.queryMarker);
-
         if (o.userData.isLabel) {
             o = o.userData.objs[o.userData.partIdx];    // label -> object
         }
 
         app.highlightFeature(o);
+
+        if (layer.properties.objType === "Marker") {
+            bounceSprite(o);
+        }
+        else {
+            app.queryMarker.position.copy(obj.point);
+            app.scene.add(app.queryMarker);
+        }
+
         app.render();
         gui.showQueryResult(obj.point, layer, o, conf.coord.visible);
 
@@ -1240,3 +1245,53 @@ app.saveCanvasImage = (width, height, fill_background = true, saveImageFunc) => 
         }
     };
 })();
+
+
+function bounceSprite(sprite, onComplete?) {
+    if (sprite.userData.bouncing) return;
+    sprite.userData.bouncing = true;
+
+    const startZ = sprite.position.z;
+    const startScale = sprite.scale.clone();
+
+    let size = startScale.y;
+    if (!sprite.material.sizeAttenuation) {
+        size *= app.camera.position.distanceTo(sprite.getWorldPosition(sprite.position.clone()));
+    }
+    const height = size * 0.5;
+
+    const hops = [{ h: 1, d: 250 }, { h: 0.4, d: 170 }, { h: 0.15, d: 100 }];
+    let startTime = null;
+
+    function animate(time) {
+        if (startTime === null) startTime = time;
+        let elapsed = time - startTime;
+
+        const hop = hops.find(o => {
+            if (elapsed < o.d) return true;
+            elapsed -= o.d;
+            return false;
+        });
+
+        if (!hop) {
+            sprite.position.z = startZ;
+            sprite.scale.copy(startScale);
+            delete sprite.userData.bouncing;
+            app.render();
+            if (onComplete) onComplete(sprite);
+            return;
+        }
+
+        const p = elapsed / hop.d;
+
+        sprite.position.z = startZ + height * hop.h * 4 * p * (1 - p);
+
+        const squash = 0.25 * hop.h * Math.max(0, 1 - Math.min(p, 1 - p) / 0.15);
+        sprite.scale.set(startScale.x * (1 + squash), startScale.y * (1 - squash), startScale.z);
+
+        app.render();
+        requestAnimationFrame(animate);
+    }
+
+    requestAnimationFrame(animate);
+}
